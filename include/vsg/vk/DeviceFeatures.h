@@ -13,6 +13,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 </editor-fold> */
 
 #include <map>
+#include <vsg/io/Logger.h>
 #include <vsg/vk/PhysicalDevice.h>
 
 namespace vsg
@@ -28,6 +29,11 @@ namespace vsg
         DeviceFeatures(const DeviceFeatures&) = delete;
         DeviceFeatures& operator=(const DeviceFeatures&) = delete;
 
+        /// get the standard VkPhysicalDeviceFeatures structure.
+        /// usage example :
+        ///     deviceFeatures->get().samplerAnisotropy = VK_TRUE;
+        VkPhysicalDeviceFeatures& get() { return _features.features; }
+
         /// get a Vulkan extension feature structure.
         /// usage example :
         ///     auto& meshFeatures = features->get<VkPhysicalDeviceMeshShaderFeaturesNV, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_NV>();
@@ -36,41 +42,34 @@ namespace vsg
         template<typename FeatureStruct, VkStructureType type>
         FeatureStruct& get()
         {
-            if (auto itr = _features.find(type); itr != _features.end()) return *reinterpret_cast<FeatureStruct*>(itr->second);
+            if constexpr (type == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2) return _features;
 
-            FeatureStruct* feature = new FeatureStruct{};
+            // find and return matching feature structure
+            for (VkBaseOutStructure* ptr = reinterpret_cast<VkBaseOutStructure*>(_features.pNext); ptr != nullptr; ptr = ptr->pNext)
+            {
+                if (ptr->sType == type) return *reinterpret_cast<FeatureStruct*>(ptr);
+            }
 
-            feature->sType = type;
-            feature->pNext = nullptr;
+            // create new feature structure and insert it into the linked list right after the head of the list
+            FeatureStruct* new_feature = new FeatureStruct{};
+            new_feature->sType = type;
+            new_feature->pNext = _features.pNext;
 
-            _features[type] = reinterpret_cast<FeatureHeader*>(feature);
+            _features.pNext = new_feature;
 
-            return *feature;
+            return *new_feature;
         }
-
-        /// get the standard VkPhysicalDeviceFeatures structure.
-        /// usage example :
-        ///     deviceFeatures->get().samplerAnisotropy = VK_TRUE;
-        VkPhysicalDeviceFeatures& get();
 
         /// clear all the feature structures
         void clear();
 
         /// data() is used as the VkCreateDeviceInfo.pNext setting
-        /// automatically chains the pNext pointers of the used feature structures
-        /// return nullptr when no features structures have been used.
-        void* data() const;
+        const void* data() const { return &_features; }
 
     protected:
-        ~DeviceFeatures();
+        ~DeviceFeatures() override;
 
-        struct FeatureHeader
-        {
-            VkStructureType sType;
-            void* pNext;
-        };
-
-        std::map<VkStructureType, FeatureHeader*> _features;
+        VkPhysicalDeviceFeatures2 _features;
     };
     VSG_type_name(vsg::DeviceFeatures);
 

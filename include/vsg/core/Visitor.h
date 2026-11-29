@@ -23,6 +23,7 @@ namespace vsg
     // forward declare core Objects
     class Objects;
     class External;
+    class MipmapLayout;
 
     // forward declare node classes
     class Node;
@@ -34,12 +35,14 @@ namespace vsg
     class StateGroup;
     class CullGroup;
     class CullNode;
-    class MatrixTransform;
     class Transform;
+    class MatrixTransform;
+    class CoordinateFrame;
     class Geometry;
     class VertexDraw;
     class VertexIndexDraw;
     class DepthSorted;
+    class Layer;
     class Bin;
     class Switch;
     class Light;
@@ -48,6 +51,10 @@ namespace vsg
     class PointLight;
     class SpotLight;
     class InstrumentationNode;
+    class RegionOfInterest;
+    class InstanceNode;
+    class InstanceDraw;
+    class InstanceDrawIndexed;
 
     // forward declare text classes
     class Text;
@@ -60,6 +67,7 @@ namespace vsg
     class AnimationGroup;
     class AnimationSampler;
     class TransformSampler;
+    class CameraSampler;
     class MorphSampler;
     class JointSampler;
     class Joint;
@@ -139,6 +147,10 @@ namespace vsg
     class TouchUpEvent;
     class TouchMoveEvent;
     class ScrollWheelEvent;
+    class DropEvent;
+    class DropHoverEvent;
+    class DropLeaveEvent;
+    class DropFilesEvent;
     class TerminateEvent;
     class FrameEvent;
 
@@ -154,6 +166,7 @@ namespace vsg
     class Viewer;
     class ViewMatrix;
     class LookAt;
+    class LookDirection;
     class RelativeViewMatrix;
     class TrackingViewMatrix;
     class ProjectionMatrix;
@@ -185,6 +198,7 @@ namespace vsg
         virtual void apply(Objects&);
         virtual void apply(External&);
         virtual void apply(Data&);
+        virtual void apply(MipmapLayout&);
 
         // Values
         virtual void apply(stringValue&);
@@ -218,10 +232,15 @@ namespace vsg
         virtual void apply(uivec2Value&);
         virtual void apply(uivec3Value&);
         virtual void apply(uivec4Value&);
+        virtual void apply(mat2Value&);
+        virtual void apply(dmat2Value&);
+        virtual void apply(mat3Value&);
+        virtual void apply(dmat3Value&);
         virtual void apply(mat4Value&);
         virtual void apply(dmat4Value&);
 
         // Arrays
+        virtual void apply(stringArray&);
         virtual void apply(byteArray&);
         virtual void apply(ubyteArray&);
         virtual void apply(shortArray&);
@@ -260,8 +279,11 @@ namespace vsg
         virtual void apply(block128Array&);
 
         // Array2Ds
+        virtual void apply(byteArray2D&);
         virtual void apply(ubyteArray2D&);
+        virtual void apply(shortArray2D&);
         virtual void apply(ushortArray2D&);
+        virtual void apply(intArray2D&);
         virtual void apply(uintArray2D&);
         virtual void apply(floatArray2D&);
         virtual void apply(doubleArray2D&);
@@ -293,8 +315,11 @@ namespace vsg
         virtual void apply(block128Array2D&);
 
         // Array3Ds
+        virtual void apply(byteArray3D&);
         virtual void apply(ubyteArray3D&);
+        virtual void apply(shortArray3D&);
         virtual void apply(ushortArray3D&);
+        virtual void apply(intArray3D&);
         virtual void apply(uintArray3D&);
         virtual void apply(floatArray3D&);
         virtual void apply(doubleArray3D&);
@@ -321,12 +346,14 @@ namespace vsg
         virtual void apply(StateGroup&);
         virtual void apply(CullGroup&);
         virtual void apply(CullNode&);
-        virtual void apply(MatrixTransform&);
         virtual void apply(Transform&);
+        virtual void apply(MatrixTransform&);
+        virtual void apply(CoordinateFrame&);
         virtual void apply(Geometry&);
         virtual void apply(VertexDraw&);
         virtual void apply(VertexIndexDraw&);
         virtual void apply(DepthSorted&);
+        virtual void apply(Layer&);
         virtual void apply(Bin&);
         virtual void apply(Switch&);
         virtual void apply(Light&);
@@ -335,6 +362,10 @@ namespace vsg
         virtual void apply(PointLight&);
         virtual void apply(SpotLight&);
         virtual void apply(InstrumentationNode&);
+        virtual void apply(RegionOfInterest&);
+        virtual void apply(InstanceNode&);
+        virtual void apply(InstanceDraw&);
+        virtual void apply(InstanceDrawIndexed&);
 
         // text
         virtual void apply(Text&);
@@ -349,6 +380,7 @@ namespace vsg
         virtual void apply(JointSampler&);
         virtual void apply(MorphSampler&);
         virtual void apply(TransformSampler&);
+        virtual void apply(CameraSampler&);
         virtual void apply(Joint&);
 
         // Vulkan nodes
@@ -425,6 +457,10 @@ namespace vsg
         virtual void apply(TouchUpEvent&);
         virtual void apply(TouchMoveEvent&);
         virtual void apply(ScrollWheelEvent&);
+        virtual void apply(DropEvent&);
+        virtual void apply(DropHoverEvent&);
+        virtual void apply(DropLeaveEvent&);
+        virtual void apply(DropFilesEvent&);
         virtual void apply(TerminateEvent&);
         virtual void apply(FrameEvent&);
 
@@ -440,6 +476,7 @@ namespace vsg
         virtual void apply(Viewer&);
         virtual void apply(ViewMatrix&);
         virtual void apply(LookAt&);
+        virtual void apply(LookDirection&);
         virtual void apply(RelativeViewMatrix&);
         virtual void apply(TrackingViewMatrix&);
         virtual void apply(ProjectionMatrix&);

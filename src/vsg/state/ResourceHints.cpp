@@ -10,7 +10,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 </editor-fold> */
 
-#include <vsg/io/Options.h>
 #include <vsg/state/ResourceHints.h>
 
 using namespace vsg;
@@ -27,7 +26,16 @@ void ResourceHints::read(Input& input)
 {
     Object::read(input);
 
-    input.read("maxSlot", maxSlot);
+    if (input.version_greater_equal(1, 1, 11))
+    {
+        input.read("maxSlots", maxSlots.state, maxSlots.view);
+    }
+    else
+    {
+        input.read("maxSlot", maxSlots.state);
+        maxSlots.view = maxSlots.state;
+    }
+
     input.read("numDescriptorSets", numDescriptorSets);
 
     if (input.version_greater_equal(0, 7, 3))
@@ -41,8 +49,13 @@ void ResourceHints::read(Input& input)
         input.read("count", count);
     }
 
-    input.readValue<uint64_t>("minimumBufferSize", minimumBufferSize);
-    input.readValue<uint64_t>("minimumDeviceMemorySize", minimumDeviceMemorySize);
+    input.read("minimumBufferSize", minimumBufferSize);
+    input.read("minimumDeviceMemorySize", minimumDeviceMemorySize);
+
+    if (input.version_greater_equal(1, 1, 8))
+    {
+        input.read("minimumStagingBufferSize", minimumStagingBufferSize);
+    }
 
     if (input.version_greater_equal(1, 0, 10))
     {
@@ -50,13 +63,41 @@ void ResourceHints::read(Input& input)
         input.read("numShadowMapsRange", numShadowMapsRange);
         input.read("shadowMapSize", shadowMapSize);
     }
+
+    if (input.version_greater_equal(1, 1, 8))
+    {
+        input.read("numDatabasePagerReadThreads", numDatabasePagerReadThreads);
+        input.readValue<uint32_t>("dataTransferHint", dataTransferHint);
+    }
+
+    if (input.version_greater_equal(1, 1, 11))
+    {
+        input.read("viewportStateHint", viewportStateHint);
+    }
+
+    if (input.version_greater_equal(1, 1, 14))
+    {
+        input.readObjects("dynamicData.bufferInfos", dynamicData.bufferInfos);
+        input.readObjects("dynamicData.imageInfos", dynamicData.imageInfos);
+
+        input.read("containsPagedLOD", containsPagedLOD);
+        input.read("allocatedMemoryLimit", allocatedMemoryLimit);
+    }
 }
 
 void ResourceHints::write(Output& output) const
 {
     Object::write(output);
 
-    output.write("maxSlot", maxSlot);
+    if (output.version_greater_equal(1, 1, 11))
+    {
+        output.write("maxSlots", maxSlots.state, maxSlots.view);
+    }
+    else
+    {
+        output.write("maxSlot", maxSlots.state);
+    }
+
     output.write("numDescriptorSets", numDescriptorSets);
 
     if (output.version_greater_equal(0, 7, 3))
@@ -70,13 +111,38 @@ void ResourceHints::write(Output& output) const
         output.write("count", count);
     }
 
-    output.writeValue<uint64_t>("minimumBufferSize", minimumBufferSize);
-    output.writeValue<uint64_t>("minimumDeviceMemorySize", minimumDeviceMemorySize);
+    output.write("minimumBufferSize", minimumBufferSize);
+    output.write("minimumDeviceMemorySize", minimumDeviceMemorySize);
+
+    if (output.version_greater_equal(1, 1, 8))
+    {
+        output.write("minimumStagingBufferSize", minimumStagingBufferSize);
+    }
 
     if (output.version_greater_equal(1, 0, 10))
     {
         output.write("numLightsRange", numLightsRange);
         output.write("numShadowMapsRange", numShadowMapsRange);
         output.write("shadowMapSize", shadowMapSize);
+    }
+
+    if (output.version_greater_equal(1, 1, 8))
+    {
+        output.write("numDatabasePagerReadThreads", numDatabasePagerReadThreads);
+        output.writeValue<uint32_t>("dataTransferHint", dataTransferHint);
+    }
+
+    if (output.version_greater_equal(1, 1, 11))
+    {
+        output.write("viewportStateHint", viewportStateHint);
+    }
+
+    if (output.version_greater_equal(1, 1, 14))
+    {
+        output.writeObjects("dynamicData.bufferInfos", dynamicData.bufferInfos);
+        output.writeObjects("dynamicData.imageInfos", dynamicData.imageInfos);
+
+        output.write("containsPagedLOD", containsPagedLOD);
+        output.write("allocatedMemoryLimit", allocatedMemoryLimit);
     }
 }

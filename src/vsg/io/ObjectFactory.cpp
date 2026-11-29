@@ -29,13 +29,21 @@ ObjectFactory::ObjectFactory()
     add<vsg::Object>();
     add<vsg::Objects>();
     add<vsg::External>();
+    add<vsg::MipmapLayout>();
 
     // values
     add<vsg::stringValue>();
     add<vsg::wstringValue>();
+    add<vsg::pathValue>();
     add<vsg::boolValue>();
+    add<vsg::byteValue>();
+    add<vsg::ubyteValue>();
+    add<vsg::shortValue>();
+    add<vsg::ushortValue>();
     add<vsg::intValue>();
     add<vsg::uintValue>();
+    add<vsg::int64Value>();
+    add<vsg::uint64Value>();
     add<vsg::floatValue>();
     add<vsg::doubleValue>();
     add<vsg::vec2Value>();
@@ -58,12 +66,13 @@ ObjectFactory::ObjectFactory()
     add<vsg::materialValue>();
     add<vsg::PhongMaterialValue>();
     add<vsg::PbrMaterialValue>();
-    add<vsg::sphereValue>();
-    add<vsg::boxValue>();
+    add<vsg::TexCoordIndicesValue>();
     add<vsg::quatValue>();
-    add<vsg::dsphereValue>();
-    add<vsg::dboxValue>();
     add<vsg::dquatValue>();
+    add<vsg::sphereValue>();
+    add<vsg::dsphereValue>();
+    add<vsg::boxValue>();
+    add<vsg::dboxValue>();
 
     // arrays
     add<vsg::byteArray>();
@@ -72,6 +81,8 @@ ObjectFactory::ObjectFactory()
     add<vsg::ushortArray>();
     add<vsg::intArray>();
     add<vsg::uintArray>();
+    add<vsg::int64Array>();
+    add<vsg::uint64Array>();
     add<vsg::floatArray>();
     add<vsg::doubleArray>();
     add<vsg::vec2Array>();
@@ -100,12 +111,15 @@ ObjectFactory::ObjectFactory()
     add<vsg::uivec4Array>();
     add<vsg::mat4Array>();
     add<vsg::dmat4Array>();
+    add<vsg::quatArray>();
+    add<vsg::dquatValue>();
     add<vsg::block64Array>();
     add<vsg::block128Array>();
     add<vsg::materialArray>();
     add<vsg::PhongMaterialArray>();
     add<vsg::PbrMaterialArray>();
     add<vsg::DrawIndirectCommandArray>();
+    add<vsg::DrawIndexedIndirectCommandArray>();
 
     // array2Ds
     add<vsg::byteArray2D>();
@@ -161,6 +175,9 @@ ObjectFactory::ObjectFactory()
     add<vsg::ubvec2Array3D>();
     add<vsg::ubvec3Array3D>();
     add<vsg::ubvec4Array3D>();
+    add<vsg::usvec2Array3D>();
+    add<vsg::usvec3Array3D>();
+    add<vsg::usvec4Array3D>();
     add<vsg::block64Array3D>();
     add<vsg::block128Array3D>();
 
@@ -176,20 +193,31 @@ ObjectFactory::ObjectFactory()
     add<vsg::PagedLOD>();
     add<vsg::AbsoluteTransform>();
     add<vsg::MatrixTransform>();
+    add<vsg::CoordinateFrame>();
     add<vsg::Geometry>();
     add<vsg::VertexDraw>();
     add<vsg::VertexIndexDraw>();
     add<vsg::Bin>();
     add<vsg::DepthSorted>();
+    add<vsg::Layer>();
     add<vsg::Switch>();
+    add<vsg::TileDatabase>();
+    add<vsg::TileDatabaseSettings>();
+    add<vsg::InstrumentationNode>();
+    add<vsg::InstanceNode>();
+    add<vsg::InstanceDraw>();
+    add<vsg::InstanceDrawIndexed>();
+
+    // lighting
     add<vsg::Light>();
     add<vsg::AmbientLight>();
     add<vsg::DirectionalLight>();
     add<vsg::PointLight>();
     add<vsg::SpotLight>();
-    add<vsg::TileDatabase>();
-    add<vsg::TileDatabaseSettings>();
-    add<vsg::InstrumentationNode>();
+    add<vsg::ShadowSettings>();
+    add<vsg::HardShadows>();
+    add<vsg::SoftShadows>();
+    add<vsg::PercentageCloserSoftShadows>();
 
     // vulkan objects
     add<vsg::BindGraphicsPipeline>();
@@ -242,6 +270,7 @@ ObjectFactory::ObjectFactory()
     add<vsg::ResetQueryPool>();
     add<vsg::CopyQueryPoolResults>();
     add<vsg::SetPrimitiveTopology>();
+    add<vsg::ClearAttachments>();
 
     // text
     add<vsg::GlyphMetricsArray>();
@@ -267,6 +296,10 @@ ObjectFactory::ObjectFactory()
     add<vsg::TouchUpEvent>();
     add<vsg::TouchMoveEvent>();
     add<vsg::ScrollWheelEvent>();
+    add<vsg::DropEvent>();
+    add<vsg::DropHoverEvent>();
+    add<vsg::DropLeaveEvent>();
+    add<vsg::DropFilesEvent>();
     add<vsg::WindowEvent>();
     add<vsg::ExposeWindowEvent>();
     add<vsg::ConfigureWindowEvent>();
@@ -274,6 +307,10 @@ ObjectFactory::ObjectFactory()
     add<vsg::KeyEvent>();
     add<vsg::KeyPressEvent>();
     add<vsg::KeyReleaseEvent>();
+    add<vsg::DropEvent>();
+    add<vsg::DropHoverEvent>();
+    add<vsg::DropLeaveEvent>();
+    add<vsg::DropFilesEvent>();
 
     // viewer
     add<vsg::Camera>();
@@ -291,6 +328,8 @@ ObjectFactory::ObjectFactory()
     // animation
     add<vsg::TransformKeyframes>();
     add<vsg::TransformSampler>();
+    add<vsg::CameraKeyframes>();
+    add<vsg::CameraSampler>();
     add<vsg::MorphKeyframes>();
     add<vsg::MorphSampler>();
     add<vsg::JointSampler>();
@@ -309,10 +348,11 @@ ObjectFactory::ObjectFactory()
     // utils
     add<vsg::ShaderSet>();
     add<vsg::ViewDependentStateBinding>();
-    add<vsg::PositionAndDisplacementMapArrayState>();
-    add<vsg::DisplacementMapArrayState>();
-    add<vsg::PositionArrayState>();
     add<vsg::BillboardArrayState>();
+    add<vsg::TranslationArrayState>();
+    add<vsg::TranslationRotationScaleArrayState>();
+    add<vsg::TranslationAndDisplacementMapArrayState>();
+    add<vsg::DisplacementMapArrayState>();
     add<vsg::SharedObjects>();
     add<vsg::ProfileLog>();
 
@@ -333,5 +373,6 @@ vsg::ref_ptr<vsg::Object> ObjectFactory::create(const std::string& className)
     }
 
     warn("ObjectFactory::create(", className, ") failed to find means to create object.");
+
     return vsg::ref_ptr<vsg::Object>();
 }

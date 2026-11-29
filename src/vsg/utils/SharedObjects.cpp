@@ -21,7 +21,7 @@ bool SharedObjects::suitable(const Path& filename) const
 
 bool SharedObjects::contains(const Path& filename, ref_ptr<const Options> options) const
 {
-    std::scoped_lock<std::recursive_mutex> lock(_mutex);
+    std::scoped_lock<std::recursive_mutex> lock(mutex);
 
     auto loadedObject_id = std::type_index(typeid(LoadedObject));
     auto itr = _sharedObjects.find(loadedObject_id);
@@ -34,7 +34,7 @@ bool SharedObjects::contains(const Path& filename, ref_ptr<const Options> option
 
 void SharedObjects::add(ref_ptr<Object> object, const Path& filename, ref_ptr<const Options> options)
 {
-    std::scoped_lock<std::recursive_mutex> lock(_mutex);
+    std::scoped_lock<std::recursive_mutex> lock(mutex);
 
     auto loadedObject_id = std::type_index(typeid(LoadedObject));
     auto& loadedObjects = _sharedObjects[loadedObject_id];
@@ -45,7 +45,7 @@ void SharedObjects::add(ref_ptr<Object> object, const Path& filename, ref_ptr<co
 
 bool SharedObjects::remove(const Path& filename, ref_ptr<const Options> options)
 {
-    std::scoped_lock<std::recursive_mutex> lock(_mutex);
+    std::scoped_lock<std::recursive_mutex> lock(mutex);
 
     auto loadedObject_id = std::type_index(typeid(LoadedObject));
     auto itr = _sharedObjects.find(loadedObject_id);
@@ -67,14 +67,14 @@ bool SharedObjects::remove(const Path& filename, ref_ptr<const Options> options)
 
 void SharedObjects::clear()
 {
-    std::scoped_lock<std::recursive_mutex> lock(_mutex);
+    std::scoped_lock<std::recursive_mutex> lock(mutex);
     _defaults.clear();
     _sharedObjects.clear();
 }
 
 void SharedObjects::prune()
 {
-    std::scoped_lock<std::recursive_mutex> lock(_mutex);
+    std::scoped_lock<std::recursive_mutex> lock(mutex);
 
     auto loadedObject_id = std::type_index(typeid(LoadedObject));
 
@@ -113,6 +113,7 @@ void SharedObjects::prune()
                 {
                     if ((*object_itr)->referenceCount() == 1)
                     {
+                        // vsg::info("pruning ", *object_itr);
                         object_itr = objects.erase(object_itr);
                         prunedObjects = true;
                     }
@@ -132,6 +133,7 @@ void SharedObjects::prune()
         loadedObject.object = *(observedLoadedObject_itr++);
         if (!loadedObject.object)
         {
+            // vsg::info("pruning loadedObject ", *object_itr);
             object_itr = loadedObjects.erase(object_itr);
         }
         else
@@ -141,37 +143,55 @@ void SharedObjects::prune()
     }
 
     // reassign any default objects that still have references
-    for (auto& observerDefault : observedDefaults)
+    for (const auto& observerDefault : observedDefaults)
     {
         ref_ptr<Object> defaultObject = observerDefault;
         if (defaultObject)
         {
-            auto& object = *defaultObject;
+            const auto& object = *defaultObject;
             _defaults[std::type_index(typeid(object))] = defaultObject;
         }
     }
 }
 
-void SharedObjects::report(std::ostream& out)
+void SharedObjects::report(vsg::LogOutput& output)
 {
-    std::scoped_lock<std::recursive_mutex> lock(_mutex);
-    out << "SharedObjects::report(..) " << this << std::endl;
-    out << "SharedObjects::_defaults " << _defaults.size() << std::endl;
+    std::scoped_lock<std::recursive_mutex> lock(mutex);
+    output("SharedObjects::report(..) ", this, " {");
+    output.in();
+    output("SharedObjects::_defaults ", _defaults.size(), " {");
+    output.in();
     for (auto& [type, object] : _defaults)
     {
-        out << "    " << type.name() << ", object = " << object << " " << object->referenceCount() << std::endl;
+        output(type.name(), ", object = ", object, " ", object->referenceCount());
     }
+    output.out();
+    output("}");
 
-    out << "SharedObjects::_sharedObjects " << SharedObjects::_sharedObjects.size() << std::endl;
+    output("SharedObjects::_sharedObjects ", SharedObjects::_sharedObjects.size(), " {");
+    output.in();
     for (auto& [type, objects] : _sharedObjects)
     {
-        out << "    " << type.name() << ", objects = " << objects.size() << std::endl;
+        output(type.name(), ", objects = ", objects.size(), " {");
+        output.in();
         for (auto& object : objects)
         {
-            out << "        object = " << object << " "
-                << " " << object->referenceCount() << std::endl;
+            if (auto loadedObject = object.cast<LoadedObject>())
+            {
+                output("loadedObject = ", loadedObject, " ", object->referenceCount(), " ", loadedObject->filename);
+            }
+            else
+            {
+                output("object = ", object, " ", object->referenceCount());
+            }
         }
+        output.out();
+        output("}");
     }
+    output.out();
+    output("}");
+    output.out();
+    output("}");
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

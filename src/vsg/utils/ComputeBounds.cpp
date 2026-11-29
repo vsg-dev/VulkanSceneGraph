@@ -16,10 +16,12 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include <vsg/commands/Draw.h>
 #include <vsg/commands/DrawIndexed.h>
 #include <vsg/io/Logger.h>
-#include <vsg/io/Options.h>
 #include <vsg/nodes/CullGroup.h>
 #include <vsg/nodes/CullNode.h>
 #include <vsg/nodes/Geometry.h>
+#include <vsg/nodes/InstanceDraw.h>
+#include <vsg/nodes/InstanceDrawIndexed.h>
+#include <vsg/nodes/InstanceNode.h>
 #include <vsg/nodes/LOD.h>
 #include <vsg/nodes/MatrixTransform.h>
 #include <vsg/nodes/PagedLOD.h>
@@ -45,7 +47,7 @@ void ComputeBounds::apply(const vsg::Object& object)
 
 void ComputeBounds::apply(const StateGroup& stategroup)
 {
-    auto arrayState = stategroup.prototypeArrayState ? stategroup.prototypeArrayState->clone(arrayStateStack.back()) : arrayStateStack.back()->clone();
+    auto arrayState = stategroup.prototypeArrayState ? stategroup.prototypeArrayState->cloneArrayState(arrayStateStack.back()) : arrayStateStack.back()->cloneArrayState();
 
     for (auto& statecommand : stategroup.stateCommands)
     {
@@ -143,7 +145,39 @@ void ComputeBounds::apply(const vsg::VertexIndexDraw& vid)
 
     if (vid.indices) vid.indices->accept(*this);
 
-    applyDrawIndexed(vid.firstIndex, vid.indexCount, vid.firstInstance, vid.instanceCount);
+    applyDrawIndexed(vid.firstIndex, vid.indexCount, vid.firstInstance, vid.vertexOffset, vid.instanceCount);
+}
+
+void ComputeBounds::apply(const vsg::InstanceNode& in)
+{
+    auto& arrayState = *arrayStateStack.back();
+
+    arrayState.apply(in);
+
+    instanceNode = &in;
+
+    in.traverse(*this);
+}
+
+void ComputeBounds::apply(const vsg::InstanceDraw& id)
+{
+    if (!instanceNode) return;
+
+    auto& arrayState = *arrayStateStack.back();
+    arrayState.apply(id);
+
+    applyDraw(id.firstVertex, id.vertexCount, instanceNode->firstInstance, instanceNode->instanceCount);
+}
+
+void ComputeBounds::apply(const vsg::InstanceDrawIndexed& idi)
+{
+    if (!instanceNode) return;
+
+    auto& arrayState = *arrayStateStack.back();
+    arrayState.apply(idi);
+
+    idi.indices->accept(*this);
+    applyDrawIndexed(idi.firstIndex, idi.indexCount, instanceNode->firstInstance, idi.vertexOffset, instanceNode->instanceCount);
 }
 
 void ComputeBounds::apply(const vsg::BindVertexBuffers& bvb)
@@ -185,7 +219,7 @@ void ComputeBounds::apply(const Draw& draw)
 
 void ComputeBounds::apply(const DrawIndexed& drawIndexed)
 {
-    applyDrawIndexed(drawIndexed.firstIndex, drawIndexed.indexCount, drawIndexed.firstInstance, drawIndexed.instanceCount);
+    applyDrawIndexed(drawIndexed.firstIndex, drawIndexed.indexCount, drawIndexed.firstInstance, drawIndexed.vertexOffset, drawIndexed.instanceCount);
 };
 
 void ComputeBounds::applyDraw(uint32_t firstVertex, uint32_t vertexCount, uint32_t firstInstance, uint32_t instanceCount)
@@ -208,7 +242,7 @@ void ComputeBounds::applyDraw(uint32_t firstVertex, uint32_t vertexCount, uint32
     }
 }
 
-void ComputeBounds::applyDrawIndexed(uint32_t firstIndex, uint32_t indexCount, uint32_t firstInstance, uint32_t instanceCount)
+void ComputeBounds::applyDrawIndexed(uint32_t firstIndex, uint32_t indexCount, uint32_t firstInstance, uint32_t vertexOffset, uint32_t instanceCount)
 {
     auto& arrayState = *arrayStateStack.back();
     uint32_t lastIndex = instanceCount > 1 ? (firstInstance + instanceCount) : firstInstance + 1;
@@ -224,7 +258,7 @@ void ComputeBounds::applyDrawIndexed(uint32_t firstIndex, uint32_t indexCount, u
             {
                 for (uint32_t i = firstIndex; i < endIndex; ++i)
                 {
-                    bounds.add(matrix * dvec3(vertices->at(ushort_indices->at(i))));
+                    bounds.add(matrix * dvec3(vertices->at(ushort_indices->at(i) + vertexOffset)));
                 }
             }
         }
@@ -237,7 +271,7 @@ void ComputeBounds::applyDrawIndexed(uint32_t firstIndex, uint32_t indexCount, u
             {
                 for (uint32_t i = firstIndex; i < endIndex; ++i)
                 {
-                    bounds.add(matrix * dvec3(vertices->at(uint_indices->at(i))));
+                    bounds.add(matrix * dvec3(vertices->at(uint_indices->at(i) + vertexOffset)));
                 }
             }
         }
@@ -268,7 +302,7 @@ void ComputeBounds::add(const dbox& bb)
     }
     else
     {
-        auto& matrix = matrixStack.back();
+        const auto& matrix = matrixStack.back();
         bounds.add(matrix * bb.min);
         bounds.add(matrix * dvec3(bb.max.x, bb.min.y, bb.min.z));
         bounds.add(matrix * dvec3(bb.max.x, bb.max.y, bb.min.z));
@@ -289,7 +323,7 @@ void ComputeBounds::add(const dsphere& bs)
     }
     else
     {
-        auto& matrix = matrixStack.back();
+        const auto& matrix = matrixStack.back();
         bounds.add(matrix * dvec3(bs.center.x - bs.radius, bs.center.y - bs.radius, bs.center.z - bs.radius));
         bounds.add(matrix * dvec3(bs.center.x + bs.radius, bs.center.y - bs.radius, bs.center.z - bs.radius));
         bounds.add(matrix * dvec3(bs.center.x - bs.radius, bs.center.y + bs.radius, bs.center.z - bs.radius));

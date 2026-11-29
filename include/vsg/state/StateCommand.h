@@ -23,7 +23,7 @@ namespace vsg
     class VSG_DECLSPEC StateCommand : public Inherit<Command, StateCommand>
     {
     public:
-        StateCommand(uint32_t in_slot = 0) :
+        explicit StateCommand(uint32_t in_slot = 0) :
             slot(in_slot) {}
 
         StateCommand(const StateCommand& rhs, const CopyOp& copyop);
@@ -36,7 +36,7 @@ namespace vsg
         uint32_t slot = 0;
 
     protected:
-        virtual ~StateCommand() {}
+        ~StateCommand() override {}
     };
     VSG_type_name(vsg::StateCommand);
 

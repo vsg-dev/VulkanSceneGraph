@@ -24,7 +24,7 @@ namespace vsg
     class VSG_DECLSPEC ImageView : public Inherit<Object, ImageView>
     {
     public:
-        ImageView(ref_ptr<Image> in_image = {});
+        explicit ImageView(ref_ptr<Image> in_image = {});
         ImageView(ref_ptr<Image> in_image, VkImageAspectFlags aspectFlags);
 
         /// VkImageViewCreateInfo settings
@@ -44,14 +44,14 @@ namespace vsg
         virtual void compile(Context& context);
 
     protected:
-        virtual ~ImageView();
+        ~ImageView() override;
 
         struct VulkanData
         {
             VkImageView imageView = VK_NULL_HANDLE;
             ref_ptr<Device> device;
+            ref_ptr<Image> image;
 
-            ~VulkanData() { release(); }
             void release();
         };
 
@@ -66,8 +66,5 @@ namespace vsg
 
     /// convenience function that creates an ImageView and allocates device memory and an Image for it.
     extern VSG_DECLSPEC ref_ptr<ImageView> createImageView(Device* device, ref_ptr<Image> image, VkImageAspectFlags aspectFlags);
-
-    /// convenience function that uploads staging buffer data to device including mipmaps.
-    extern VSG_DECLSPEC void transferImageData(ref_ptr<ImageView> imageView, VkImageLayout targetImageLayout, Data::Properties properties, uint32_t width, uint32_t height, uint32_t depth, uint32_t mipLevels, const Data::MipmapOffsets& mipmapOffsets, ref_ptr<Buffer> stagingBuffer, VkDeviceSize stagingBufferOffset, VkCommandBuffer vk_commandBuffer, vsg::Device* device);
 
 } // namespace vsg

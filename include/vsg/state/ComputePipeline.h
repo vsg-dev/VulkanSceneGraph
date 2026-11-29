@@ -45,12 +45,12 @@ namespace vsg
         VkPipeline vk(uint32_t deviceID) const { return _implementation[deviceID]->_pipeline; }
 
     protected:
-        virtual ~ComputePipeline();
+        ~ComputePipeline() override;
 
         struct Implementation : public Inherit<Object, Implementation>
         {
-            Implementation(Context& context, Device* device, PipelineLayout* pipelineLayout, ShaderStage* shaderStage);
-            virtual ~Implementation();
+            Implementation(Context& context, Device* device, const PipelineLayout* pipelineLayout, const ShaderStage* shaderStage);
+            ~Implementation() override;
 
             VkPipeline _pipeline;
             ref_ptr<Device> _device;
@@ -64,7 +64,7 @@ namespace vsg
     class VSG_DECLSPEC BindComputePipeline : public Inherit<StateCommand, BindComputePipeline>
     {
     public:
-        BindComputePipeline(ComputePipeline* pipeline = nullptr);
+        explicit BindComputePipeline(ComputePipeline* pipeline = nullptr);
 
         int compare(const Object& rhs_object) const override;
 
@@ -80,7 +80,7 @@ namespace vsg
         void compile(Context& context) override;
 
     public:
-        virtual ~BindComputePipeline();
+        ~BindComputePipeline() override;
     };
     VSG_type_name(vsg::BindComputePipeline);
 

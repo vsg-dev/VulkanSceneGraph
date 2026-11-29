@@ -20,9 +20,13 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include <vsg/utils/ShaderCompiler.h>
 
 #if VSG_SUPPORTS_ShaderCompiler
-#    include <SPIRV/GlslangToSpv.h>
 #    include <glslang/Public/ResourceLimits.h>
 #    include <glslang/Public/ShaderLang.h>
+#    include <glslang/SPIRV/GlslangToSpv.h>
+#endif
+
+#if VSG_SUPPORTS_ShaderOptimizer
+#    include <spirv-tools/optimizer.hpp>
 #endif
 
 #include <algorithm>
@@ -35,26 +39,61 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 using namespace vsg;
 
+namespace
+{
 #if VSG_SUPPORTS_ShaderCompiler
-static std::atomic_uint s_initialized = 0;
+    static std::atomic_uint s_initialized = 0;
 
-static void s_initializeProcess()
-{
-    if (s_initialized.fetch_add(1) == 0)
+    static void s_initializeProcess()
     {
-        glslang::InitializeProcess();
+        if (s_initialized.fetch_add(1) == 0)
+        {
+            glslang::InitializeProcess();
+        }
     }
-}
 
-static void s_finalizeProcess()
-{
-    if (s_initialized.fetch_sub(1) == 1)
+    static void s_finalizeProcess()
     {
-        glslang::FinalizeProcess();
+        if (s_initialized.fetch_sub(1) == 1)
+        {
+            glslang::FinalizeProcess();
+        }
     }
-}
 
 #endif
+
+#if VSG_SUPPORTS_ShaderOptimizer
+    constexpr static spv_target_env selectTargetEnv(const ShaderCompileSettings& settings)
+    {
+        switch (settings.vulkanVersion)
+        {
+        case VK_MAKE_VERSION(0, 1, 0):
+            return SPV_ENV_VULKAN_1_0;
+        case VK_MAKE_VERSION(0, 1, 1):
+            switch (settings.target)
+            {
+            case ShaderCompileSettings::SPIRV_1_0:
+            case ShaderCompileSettings::SPIRV_1_1:
+            case ShaderCompileSettings::SPIRV_1_2:
+            case ShaderCompileSettings::SPIRV_1_3:
+                return SPV_ENV_VULKAN_1_1;
+            case ShaderCompileSettings::SPIRV_1_4:
+                return SPV_ENV_VULKAN_1_1_SPIRV_1_4;
+            default:
+                return SPV_ENV_VULKAN_1_1;
+            }
+        case VK_MAKE_VERSION(0, 1, 2):
+            return SPV_ENV_VULKAN_1_2;
+        case VK_MAKE_VERSION(0, 1, 3):
+            return SPV_ENV_VULKAN_1_3;
+        //case VK_MAKE_VERSION(0, 1, 4):
+        //    return SPV_ENV_VULKAN_1_4;
+        default:
+            return SPV_ENV_UNIVERSAL_1_0;
+        }
+    }
+#endif
+} // namespace
 
 std::string debugFormatShaderSource(const std::string& source)
 {
@@ -90,7 +129,7 @@ bool ShaderCompiler::supported() const
 }
 
 #if VSG_SUPPORTS_ShaderCompiler
-bool ShaderCompiler::compile(ShaderStages& shaders, const std::vector<std::string>& defines, ref_ptr<const Options> options)
+bool ShaderCompiler::compile(ShaderStages& shaders, const DefineMap& defines, ref_ptr<const Options> options)
 {
     // need to balance the inits.
     if (!_initialized)
@@ -126,6 +165,36 @@ bool ShaderCompiler::compile(ShaderStages& shaders, const std::vector<std::strin
     TShaders tshaders;
 
     auto builtInResources = GetDefaultResources();
+
+#    if VSG_SUPPORTS_ShaderOptimizer
+    auto optimizer = std::make_unique<spvtools::Optimizer>(selectTargetEnv(*defaults));
+    optimizer->SetMessageConsumer([](spv_message_level_t level, const char* source, const spv_position_t& position, const char* message) {
+        Logger::Level vsgLevel;
+        switch (level)
+        {
+        case SPV_MSG_FATAL:
+        case SPV_MSG_INTERNAL_ERROR:
+            vsgLevel = Logger::LOGGER_FATAL;
+            break;
+        case SPV_MSG_ERROR:
+            vsgLevel = Logger::LOGGER_ERROR;
+            break;
+        case SPV_MSG_WARNING:
+            vsgLevel = Logger::LOGGER_WARN;
+            break;
+        case SPV_MSG_INFO:
+            vsgLevel = Logger::LOGGER_INFO;
+            break;
+        case SPV_MSG_DEBUG:
+            vsgLevel = Logger::LOGGER_DEBUG;
+            break;
+        default:
+            vsgLevel = Logger::LOGGER_INFO;
+            break;
+        }
+        vsg::log(vsgLevel, "spvtools::Optimizer: ", source ? source : "", ", ", position.line, ", ", position.column, ", ", position.index, ", ", message ? message : "No message");
+    });
+#    endif
 
     StageShaderMap stageShaderMap;
     std::unique_ptr<glslang::TProgram> program(new glslang::TProgram);
@@ -198,15 +267,25 @@ bool ShaderCompiler::compile(ShaderStages& shaders, const std::vector<std::strin
         // convert Vulkan version to glsLang equivalent
         glslang::EShTargetClientVersion targetClientVersion = static_cast<glslang::EShTargetClientVersion>((VK_API_VERSION_MAJOR(settings->vulkanVersion) << 22) | (VK_API_VERSION_MINOR(settings->vulkanVersion) << 12));
 
-        shader->setEnvInput(static_cast<glslang::EShSource>(settings->language), envStage, glslang::EShClientVulkan, settings->clientInputVersion);
+        glslang::EShSource language = glslang::EShSourceNone;
+        switch (settings->language)
+        {
+        case (ShaderCompileSettings::GLSL): language = glslang::EShSourceGlsl; break;
+        case (ShaderCompileSettings::HLSL): language = glslang::EShSourceHlsl; break;
+        }
+
+        shader->setEnvInput(language, envStage, glslang::EShClientVulkan, settings->clientInputVersion);
         shader->setEnvClient(glslang::EShClientVulkan, targetClientVersion);
         shader->setEnvTarget(glslang::EShTargetSpv, targetLanguageVersion);
 
         std::string finalShaderSource = vsg::insertIncludes(vsg_shader->module->source, options);
 
-        std::vector<std::string> combinedDefines(defines);
-        for (auto& define : settings->defines) combinedDefines.push_back(define);
+        DefineMap combinedDefines(defines);
+        combinedDefines.insert(settings->defines);
+
         if (!combinedDefines.empty()) finalShaderSource = combineSourceAndDefines(finalShaderSource, combinedDefines);
+
+        vsg::debug("ShaderCompiler::compile() combinedDefines = ", combinedDefines.values);
 
         const char* str = finalShaderSource.c_str();
         shader->setStrings(&str, 1);
@@ -269,8 +348,6 @@ bool ShaderCompiler::compile(ShaderStages& shaders, const std::vector<std::strin
         {
             auto settings = vsg_shader->module->hints ? vsg_shader->module->hints : defaults;
 
-            ShaderModule::SPIRV spirv;
-            std::string warningsErrors;
             spv::SpvBuildLogger logger;
 
             glslang::SpvOptions spvOptions;
@@ -284,21 +361,37 @@ bool ShaderCompiler::compile(ShaderStages& shaders, const std::vector<std::strin
                 }
             }
 
+            vsg_shader->module->code.clear();
             glslang::GlslangToSpv(*(program->getIntermediate((EShLanguage)eshl_stage)), vsg_shader->module->code, &logger, &spvOptions);
+
+#    if VSG_SUPPORTS_ShaderOptimizer
+            if (settings && optimizer && settings->optimize)
+            {
+                optimizer->SetTargetEnv(selectTargetEnv(*settings));
+                optimizer->RegisterPerformancePasses(true);
+                vsg::ShaderModule::SPIRV unoptimized(std::move(vsg_shader->module->code));
+                bool success = optimizer->Run(unoptimized.data(), unoptimized.size(), &vsg_shader->module->code);
+                if (!success)
+                {
+                    warn("Shader optimisation failed, reverting to unoptimised.");
+                    vsg_shader->module->code = std::move(unoptimized);
+                }
+            }
+#    endif
         }
     }
 
     return true;
 }
 #else
-bool ShaderCompiler::compile(ShaderStages&, const std::vector<std::string>&, ref_ptr<const Options> /*options*/)
+bool ShaderCompiler::compile(ShaderStages&, const DefineMap&, ref_ptr<const Options> /*options*/)
 {
     warn("ShaderCompile::compile(..) not supported,");
     return false;
 }
 #endif
 
-bool ShaderCompiler::compile(ref_ptr<ShaderStage> shaderStage, const std::vector<std::string>& defines, ref_ptr<const Options> options)
+bool ShaderCompiler::compile(ref_ptr<ShaderStage> shaderStage, const DefineMap& defines, ref_ptr<const Options> options)
 {
     ShaderStages stages;
     stages.emplace_back(shaderStage);
@@ -306,7 +399,7 @@ bool ShaderCompiler::compile(ref_ptr<ShaderStage> shaderStage, const std::vector
     return compile(stages, defines, options);
 }
 
-std::string ShaderCompiler::combineSourceAndDefines(const std::string& source, const std::vector<std::string>& defines)
+std::string ShaderCompiler::combineSourceAndDefines(const std::string& source, const DefineMap& defines)
 {
     if (defines.empty()) return source;
 
@@ -324,7 +417,7 @@ std::string ShaderCompiler::combineSourceAndDefines(const std::string& source, c
         size_t endpos = str.find_last_not_of(" \t\r\n");
         if (endpos != std::string::npos)
         {
-            str = str.substr(0, endpos + 1);
+            str.resize(endpos + 1);
         }
     };
 
@@ -380,8 +473,6 @@ std::string ShaderCompiler::combineSourceAndDefines(const std::string& source, c
     const std::string versionmatch = "#version";
     const std::string importdefinesmatch = "#pragma import_defines";
 
-    std::vector<std::string> finaldefines;
-
     for (std::string line; std::getline(iss, line);)
     {
         std::string sanitisedline = line;
@@ -407,10 +498,13 @@ std::string ShaderCompiler::combineSourceAndDefines(const std::string& source, c
                 auto sanitiesedImportDef = importedDef;
                 sanitise(sanitiesedImportDef);
 
-                auto finditr = std::find(defines.begin(), defines.end(), sanitiesedImportDef);
+                auto finditr = defines.find(sanitiesedImportDef);
                 if (finditr != defines.end())
                 {
-                    addLine(headerstream, "#define " + sanitiesedImportDef);
+                    if (finditr->second.empty())
+                        addLine(headerstream, "#define " + sanitiesedImportDef);
+                    else
+                        addLine(headerstream, "#define " + sanitiesedImportDef + " " + finditr->second);
                 }
             }
         }
@@ -436,7 +530,7 @@ void ShaderCompiler::apply(BindGraphicsPipeline& bgp)
 
     // compile shaders if required
     bool requiresShaderCompiler = false;
-    for (auto& shaderStage : pipeline->stages)
+    for (const auto& shaderStage : pipeline->stages)
     {
         if (shaderStage->module)
         {
@@ -476,7 +570,7 @@ void ShaderCompiler::apply(BindRayTracingPipeline& brtp)
 
     // compile shaders if required
     bool requiresShaderCompiler = false;
-    for (auto& shaderStage : pipeline->getShaderStages())
+    for (const auto& shaderStage : pipeline->getShaderStages())
     {
         if (shaderStage->module)
         {

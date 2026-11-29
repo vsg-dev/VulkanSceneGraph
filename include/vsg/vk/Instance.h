@@ -39,7 +39,10 @@ namespace vsg
     extern VSG_DECLSPEC InstanceLayerProperties enumerateInstanceLayerProperties();
 
     /// return names of layers that are supported from the desired list.
-    extern VSG_DECLSPEC Names validateInstancelayerNames(const Names& names);
+    extern VSG_DECLSPEC Names validateInstanceLayerNames(const Names& names);
+
+    /// return true if the specified layer name exists in the list.
+    extern VSG_DECLSPEC bool containsInstanceLayerName(const Names& names, const char* layerName);
 
     /// Instance encapsulates the VkInstance.
     class VSG_DECLSPEC Instance : public Inherit<Object, Instance>
@@ -87,7 +90,7 @@ namespace vsg
         }
 
     protected:
-        virtual ~Instance();
+        ~Instance() override;
 
         VkInstance _instance;
         ref_ptr<AllocationCallbacks> _allocator;
@@ -95,6 +98,8 @@ namespace vsg
         PhysicalDevices _physicalDevices;
 
         ref_ptr<InstanceExtensions> _extensions;
+
+        VkDebugUtilsMessengerEXT _debugUtilsMessenger = VK_NULL_HANDLE;
     };
     VSG_type_name(vsg::Instance);
 

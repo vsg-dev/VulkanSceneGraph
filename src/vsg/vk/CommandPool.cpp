@@ -11,7 +11,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 </editor-fold> */
 
 #include <vsg/core/Exception.h>
-#include <vsg/io/Options.h>
 #include <vsg/vk/CommandBuffer.h>
 #include <vsg/vk/CommandPool.h>
 
@@ -68,4 +67,9 @@ void CommandPool::free(CommandBuffer* commandBuffer)
         vkFreeCommandBuffers(*_device, _commandPool, 1, commandBuffer->data());
         commandBuffer->_commandBuffer = 0;
     }
+}
+
+void CommandPool::reset(VkCommandPoolResetFlags reset_flags) const
+{
+    vkResetCommandPool(*_device, _commandPool, reset_flags);
 }

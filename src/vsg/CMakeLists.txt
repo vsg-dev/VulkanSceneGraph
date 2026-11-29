@@ -10,7 +10,9 @@ endif()
 # set up the source files explicitly.
 set(SOURCES
 
+    core/MipmapLayout.cpp
     core/Allocator.cpp
+    core/IntrusiveAllocator.cpp
     core/Auxiliary.cpp
     core/ConstVisitor.cpp
     core/Data.cpp
@@ -21,6 +23,7 @@ set(SOURCES
     core/Visitor.cpp
     core/Version.cpp
 
+    maths/common.cpp
     maths/maths_transform.cpp
 
     nodes/Group.cpp
@@ -33,16 +36,31 @@ set(SOURCES
     nodes/PagedLOD.cpp
     nodes/AbsoluteTransform.cpp
     nodes/MatrixTransform.cpp
+    nodes/CoordinateFrame.cpp
     nodes/Transform.cpp
     nodes/VertexDraw.cpp
     nodes/VertexIndexDraw.cpp
     nodes/DepthSorted.cpp
+    nodes/Layer.cpp
     nodes/Bin.cpp
     nodes/Switch.cpp
     nodes/StateGroup.cpp
-    nodes/Light.cpp
     nodes/TileDatabase.cpp
     nodes/InstrumentationNode.cpp
+    nodes/RegionOfInterest.cpp
+    nodes/InstanceNode.cpp
+    nodes/InstanceDraw.cpp
+    nodes/InstanceDrawIndexed.cpp
+
+    lighting/Light.cpp
+    lighting/AmbientLight.cpp
+    lighting/DirectionalLight.cpp
+    lighting/PointLight.cpp
+    lighting/SpotLight.cpp
+    lighting/ShadowSettings.cpp
+    lighting/HardShadows.cpp
+    lighting/SoftShadows.cpp
+    lighting/PercentageCloserSoftShadows.cpp
 
     commands/BindIndexBuffer.cpp
     commands/BindVertexBuffers.cpp
@@ -89,6 +107,8 @@ set(SOURCES
     state/DescriptorImage.cpp
     state/DescriptorTexelBufferView.cpp
     state/DescriptorSetLayout.cpp
+    state/DefineMap.cpp
+    state/ShaderCompileSettings.cpp
     state/ShaderModule.cpp
     state/ShaderStage.cpp
     state/PipelineLayout.cpp
@@ -127,9 +147,11 @@ set(SOURCES
     io/Path.cpp
     io/ReaderWriter.cpp
     io/VSG.cpp
+    io/glsl.cpp
+    io/json.cpp
+    io/JSONParser.cpp
     io/spirv.cpp
     io/tile.cpp
-    io/glsl.cpp
     io/txt.cpp
     io/read.cpp
     io/write.cpp
@@ -144,6 +166,7 @@ set(SOURCES
 
     threading/Affinity.cpp
     threading/OperationThreads.cpp
+    threading/DeleteQueue.cpp
 
     app/Camera.cpp
     app/CompileManager.cpp
@@ -185,19 +208,22 @@ set(SOURCES
     animation/Animation.cpp
     animation/AnimationGroup.cpp
     animation/AnimationManager.cpp
-    animation/CameraAnimation.cpp
+    animation/CameraAnimationHandler.cpp
     animation/FindAnimations.cpp
     animation/Joint.cpp
     animation/JointSampler.cpp
     animation/MorphSampler.cpp
+    animation/CameraSampler.cpp
     animation/TransformSampler.cpp
 
     ui/UIEvent.cpp
     ui/ApplicationEvent.cpp
+    ui/FrameStamp.cpp
     ui/KeyEvent.cpp
     ui/TouchEvent.cpp
     ui/PointerEvent.cpp
     ui/ScrollWheelEvent.cpp
+    ui/DropEvent.cpp
     ui/WindowEvent.cpp
     ui/RecordEvents.cpp
     ui/CollectEvents.cpp
@@ -210,6 +236,7 @@ set(SOURCES
     vk/CommandPool.cpp
     vk/Context.cpp
     vk/DescriptorPool.cpp
+    vk/DescriptorPools.cpp
     vk/Device.cpp
     vk/DeviceFeatures.cpp
     vk/DeviceMemory.cpp
@@ -226,8 +253,10 @@ set(SOURCES
     vk/Surface.cpp
     vk/Swapchain.cpp
     vk/ResourceRequirements.cpp
+    vk/State.cpp
 
     utils/CommandLine.cpp
+    utils/CoordinateSpace.cpp
     utils/Builder.cpp
     utils/SharedObjects.cpp
     utils/ShaderSet.cpp
@@ -238,23 +267,26 @@ set(SOURCES
     utils/Instrumentation.cpp
     utils/GpuAnnotation.cpp
     utils/LineSegmentIntersector.cpp
+    utils/PolytopeIntersector.cpp
     utils/LoadPagedLOD.cpp
     utils/FindDynamicObjects.cpp
     utils/PropagateDynamicObjects.cpp
     utils/Profiler.cpp
 )
 
-if (${VSG_SUPPORTS_ShaderCompiler})
-
-    # include glslang source code directly into the VulkanScenegraph library build.
-    include(../glslang/build_vars.cmake)
-endif()
-
 # set up library dependencies
 set(LIBRARIES PUBLIC
         Vulkan::Vulkan
         Threads::Threads
 )
+
+if (${VSG_SUPPORTS_ShaderCompiler})
+    list(INSERT LIBRARIES 0 PRIVATE glslang::glslang glslang::glslang-default-resource-limits glslang::SPIRV)
+endif()
+
+if (VSG_SUPPORTS_ShaderOptimizer)
+    list(INSERT LIBRARIES 0 PRIVATE SPIRV-Tools-opt)
+endif()
 
 # Check for std::atomic
 if(NOT MSVC AND NOT ANDROID AND NOT APPLE)
@@ -290,8 +322,15 @@ if (VSG_SUPPORTS_Windowing)
         else()
             set(LIBRARIES ${LIBRARIES} PRIVATE ${AndroidLib})
         endif()
+    elseif (OHOS_ARCH)  # OpenHarmony
+        set(HEADERS ${HEADERS} ${VSG_SOURCE_DIR}/include/vsg/platform/harmony/Harmony_Window.h)
+        set(SOURCES ${SOURCES} platform/harmony/Harmony_Window.cpp)
+        set(LIBRARIES ${LIBRARIES} PRIVATE ace_ndk.z native_window)
     elseif (WIN32)
         set(SOURCES ${SOURCES} platform/win32/Win32_Window.cpp)
+        # ole32 provides OleInitialize/RegisterDragDrop, shell32 the CF_HDROP helpers, both used by
+        # Win32_Window to receive file drops.
+        set(LIBRARIES ${LIBRARIES} PRIVATE ole32 shell32)
     elseif (IOS)
         set(HEADERS ${HEADERS}
             ${VSG_SOURCE_DIR}/include/vsg/platform/ios/iOS_Window.h
@@ -305,6 +344,10 @@ if (VSG_SUPPORTS_Windowing)
     elseif (APPLE)
         set(SOURCES ${SOURCES} platform/macos/MacOS_Window.mm)
         set(LIBRARIES ${LIBRARIES} PRIVATE ${COCOA_LIBRARY} PRIVATE ${QUARTZCORE_LIBRARY})
+    elseif (CMAKE_SYSTEM_NAME STREQUAL "QNX")
+        set(HEADERS ${HEADERS} ${VSG_SOURCE_DIR}/include/vsg/platform/qnx/QNX_Window.h)
+        set(SOURCES ${SOURCES} platform/qnx/QNX_Window.cpp)
+        set(LIBRARIES ${LIBRARIES} PRIVATE ${SCREEN_LIBRARY})
     else()
         set(SOURCES ${SOURCES} platform/xcb/Xcb_Window.cpp)
         set(LIBRARIES ${LIBRARIES} PRIVATE PkgConfig::xcb)
@@ -353,6 +396,8 @@ if(MSVC)
         target_compile_definitions(vsg PUBLIC "_ITERATOR_DEBUG_LEVEL=0")
     endif()
 
+    # MSVC assumes system-wide eight-bit code page (e.g. CP1252, CP1250) if there's no BOM
+    target_compile_options(vsg PRIVATE "/utf-8")
 endif()
 
 
@@ -382,7 +427,24 @@ ASSIGN_SOURCE_GROUPS("Header Files" "${VSG_SOURCE_DIR}/include/vsg" ${HEADERS})
 set_property(TARGET vsg PROPERTY VERSION ${VSG_VERSION_MAJOR}.${VSG_VERSION_MINOR}.${VSG_VERSION_PATCH})
 set_property(TARGET vsg PROPERTY SOVERSION ${VSG_SOVERSION})
 set_property(TARGET vsg PROPERTY POSITION_INDEPENDENT_CODE ON)
-set_property(TARGET vsg PROPERTY CXX_STANDARD 17)
+
+# set up the C++ Standard used
+if (NOT CMAKE_CXX_STANDARD)
+    # no CMAKE_CXX_STANDARD explicitly defined so default to 17
+    target_compile_features(vsg PUBLIC cxx_std_17)
+elseif (${CMAKE_CXX_STANDARD} EQUAL 17)
+    target_compile_features(vsg PUBLIC cxx_std_17)
+elseif (${CMAKE_CXX_STANDARD} EQUAL 20)
+    target_compile_features(vsg PUBLIC cxx_std_20) # CMake minimum version 3.12
+elseif (${CMAKE_CXX_STANDARD} EQUAL 23)
+    target_compile_features(vsg PUBLIC cxx_std_23) # CMake minimum version 3.20
+elseif (${CMAKE_CXX_STANDARD} EQUAL 26)
+    target_compile_features(vsg PUBLIC cxx_std_26) # CMake minimum version 3.30
+else()
+    message(FATAL_ERROR "Invalid CMAKE_CXX_STANDARD value of " ${CMAKE_CXX_STANDARD} ", supported values are 17, 20 or 23.")
+endif()
+
+
 if(WIN32)
     set_property(TARGET vsg PROPERTY RUNTIME_OUTPUT_NAME vsg-${VSG_SOVERSION})
 endif()
@@ -392,15 +454,16 @@ target_include_directories(vsg
     PUBLIC
         $<BUILD_INTERFACE:${VSG_SOURCE_DIR}/include>
         $<BUILD_INTERFACE:${VSG_BINARY_DIR}/include>
-    PRIVATE
-        $<BUILD_INTERFACE:${VSG_SOURCE_DIR}/src/glslang>
-        $<BUILD_INTERFACE:${GLSLANG_GENERATED_INCLUDEDIR}>
 )
 
 target_link_libraries(vsg ${LIBRARIES})
 
 if (BUILD_SHARED_LIBS)
     target_compile_definitions(vsg INTERFACE VSG_SHARED_LIBRARY)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT VSG_USE_DYNAMIC_CAST)
+    # Static build, Clang, and we are not using dynamic_cast:
+    # export Array/Value/etc. to stabilize typeid.
+    target_compile_definitions(vsg PRIVATE VSG_EXPORTS)
 endif()
 
 # install headers

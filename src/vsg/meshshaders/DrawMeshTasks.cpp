@@ -10,7 +10,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 </editor-fold> */
 
-#include <vsg/io/Options.h>
 #include <vsg/meshshaders/DrawMeshTasks.h>
 #include <vsg/vk/CommandBuffer.h>
 #include <vsg/vk/Context.h>
@@ -44,7 +43,7 @@ void DrawMeshTasks::write(Output& output) const
 
 void DrawMeshTasks::record(vsg::CommandBuffer& commandBuffer) const
 {
-    Device* device = commandBuffer.getDevice();
-    auto extensions = device->getExtensions();
+    const auto device = commandBuffer.getDevice();
+    const auto extensions = device->getExtensions();
     extensions->vkCmdDrawMeshTasksEXT(commandBuffer, groupCountX, groupCountY, groupCountZ);
 }

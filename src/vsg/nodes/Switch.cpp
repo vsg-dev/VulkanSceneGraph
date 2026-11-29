@@ -10,11 +10,9 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 </editor-fold> */
 
-#include <vsg/nodes/Switch.h>
-
 #include <vsg/io/Input.h>
-#include <vsg/io/Options.h>
 #include <vsg/io/Output.h>
+#include <vsg/nodes/Switch.h>
 
 using namespace vsg;
 
@@ -74,7 +72,7 @@ void Switch::write(Output& output) const
     Node::write(output);
 
     output.writeValue<uint32_t>("children", children.size());
-    for (auto& child : children)
+    for (const auto& child : children)
     {
         output.write("child.mask", child.mask);
         output.write("child.node", child.node);

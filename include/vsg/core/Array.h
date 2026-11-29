@@ -31,9 +31,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 namespace vsg
 {
-
     template<typename T>
-    class Array : public Data
+    class VSG_TEMPLATE_DECLSPEC Array : public Data
     {
     public:
         using value_type = T;
@@ -53,22 +52,26 @@ namespace vsg
             {
                 _data = _allocate(_size);
                 auto dest_v = _data;
-                for (auto& v : rhs) *(dest_v++) = v;
+                for (const auto& v : rhs) *(dest_v++) = v;
             }
             dirty();
         }
 
-        explicit Array(uint32_t numElements, Properties in_properties = {}) :
+        explicit Array(uint32_t numElements, const Properties& in_properties = {}) :
             Data(in_properties, sizeof(value_type)),
             _data(_allocate(numElements)),
             _size(numElements) { dirty(); }
 
-        Array(uint32_t numElements, value_type* data, Properties in_properties = {}) :
+        Array(uint32_t numElements, value_type* data, const Properties& in_properties = {}, MipmapLayout* mipmapLayout = nullptr) :
             Data(in_properties, sizeof(value_type)),
             _data(data),
-            _size(numElements) { dirty(); }
+            _size(numElements)
+        {
+            setMipmapLayout(mipmapLayout);
+            dirty();
+        }
 
-        Array(uint32_t numElements, const value_type& value, Properties in_properties = {}) :
+        Array(uint32_t numElements, const value_type& value, const Properties& in_properties = {}) :
             Data(in_properties, sizeof(value_type)),
             _data(_allocate(numElements)),
             _size(numElements)
@@ -77,12 +80,12 @@ namespace vsg
             dirty();
         }
 
-        Array(ref_ptr<Data> data, uint32_t offset, uint32_t stride, uint32_t numElements, Properties in_properties = {}) :
+        Array(ref_ptr<Data> data, uint32_t offset, uint32_t stride, uint32_t numElements, const Properties& in_properties = {}, MipmapLayout* mipmapLayout = nullptr) :
             Data(),
             _data(nullptr),
             _size(0)
         {
-            assign(data, offset, stride, numElements, in_properties);
+            assign(data, offset, stride, numElements, in_properties, mipmapLayout);
         }
 
         explicit Array(std::initializer_list<value_type> l) :
@@ -101,7 +104,7 @@ namespace vsg
             _data(nullptr),
             _size(0)
         {
-            assign(data, offset, stride, l.size());
+            assign(data, offset, stride, static_cast<uint32_t>(l.size()));
 
             iterator itr = begin();
             for (const value_type& v : l) { (*itr++) = v; }
@@ -113,6 +116,15 @@ namespace vsg
         static ref_ptr<Array> create(Args&&... args)
         {
             return ref_ptr<Array>(new Array(std::forward<Args>(args)...));
+        }
+
+        template<typename... Args>
+        static ref_ptr<Array> create_if(bool flag, Args&&... args)
+        {
+            if (flag)
+                return ref_ptr<Array>(new Array(std::forward<Args>(args)...));
+            else
+                return {};
         }
 
         static ref_ptr<Array> create(std::initializer_list<value_type> l)
@@ -156,7 +168,10 @@ namespace vsg
 
             if (input.matchPropertyName("data"))
             {
-                size_t new_total_size = computeValueCountIncludingMipmaps(width_size, 1, 1, properties.maxNumMipmaps);
+                properties.stride = sizeof(value_type);
+                _size = width_size;
+                _storage = nullptr;
+                size_t new_total_size = computeValueCountIncludingMipmaps();
 
                 if (_data) // if data exists already may be able to reuse it
                 {
@@ -171,10 +186,6 @@ namespace vsg
                 {
                     _data = _allocate(new_total_size);
                 }
-
-                properties.stride = sizeof(value_type);
-                _size = width_size;
-                _storage = nullptr;
 
                 if (_data) input.read(new_total_size, _data);
 
@@ -200,7 +211,7 @@ namespace vsg
             output.writeEndOfLine();
         }
 
-        size_t size() const { return (properties.maxNumMipmaps <= 1) ? _size : computeValueCountIncludingMipmaps(_size, 1, 1, properties.maxNumMipmaps); }
+        size_t size() const { return (properties.mipLevels <= 1) ? _size : computeValueCountIncludingMipmaps(); }
 
         bool available() const { return _data != nullptr; }
         bool empty() const { return _data == nullptr; }
@@ -220,14 +231,15 @@ namespace vsg
 
             clear();
 
-            properties = rhs.properties;
+            _copy(rhs);
+
             _size = rhs._size;
 
             if (_size != 0)
             {
                 _data = _allocate(_size);
                 auto dest_v = _data;
-                for (auto& v : rhs) *(dest_v++) = v;
+                for (const auto& v : rhs) *(dest_v++) = v;
             }
 
             dirty();
@@ -235,7 +247,7 @@ namespace vsg
             return *this;
         }
 
-        void assign(uint32_t numElements, value_type* data, Properties in_properties = {})
+        void assign(uint32_t numElements, value_type* data, const Properties& in_properties = {}, MipmapLayout* mipmapLayout = nullptr)
         {
             _delete();
 
@@ -245,10 +257,12 @@ namespace vsg
             _data = data;
             _storage = nullptr;
 
+            setMipmapLayout(mipmapLayout);
+
             dirty();
         }
 
-        void assign(ref_ptr<Data> storage, uint32_t offset, uint32_t stride, uint32_t numElements, Properties in_properties = {})
+        void assign(ref_ptr<Data> storage, uint32_t offset, uint32_t stride, uint32_t numElements, const Properties& in_properties = {}, MipmapLayout* mipmapLayout = nullptr)
         {
             _delete();
 
@@ -265,6 +279,8 @@ namespace vsg
                 _data = nullptr;
                 _size = 0;
             }
+
+            setMipmapLayout(mipmapLayout);
 
             dirty();
         }
@@ -307,8 +323,8 @@ namespace vsg
         value_type* data() { return _data; }
         const value_type* data() const { return _data; }
 
-        inline value_type* data(size_t i) { return reinterpret_cast<value_type*>(reinterpret_cast<uint8_t*>(_data) + i * properties.stride); }
-        inline const value_type* data(size_t i) const { return reinterpret_cast<const value_type*>(reinterpret_cast<const uint8_t*>(_data) + i * properties.stride); }
+        inline value_type* data(size_t i) { return reinterpret_cast<value_type*>(reinterpret_cast<uint8_t*>(_data) + i * static_cast<size_t>(properties.stride)); }
+        inline const value_type* data(size_t i) const { return reinterpret_cast<const value_type*>(reinterpret_cast<const uint8_t*>(_data) + i * static_cast<size_t>(properties.stride)); }
 
         value_type& operator[](size_t i) { return *data(i); }
         const value_type& operator[](size_t i) const { return *data(i); }
@@ -328,7 +344,7 @@ namespace vsg
         const_iterator end() const { return const_iterator{data(_size), properties.stride}; }
 
     protected:
-        virtual ~Array()
+        ~Array() override
         {
             _delete();
         }
@@ -356,6 +372,8 @@ namespace vsg
                 else if (properties.allocatorType != 0)
                     vsg::deallocate(_data);
             }
+
+            _clear();
         }
 
     private:
@@ -364,14 +382,23 @@ namespace vsg
         ref_ptr<Data> _storage;
     };
 
+    /// useful for CPU work only.
+    VSG_array(stringArray, std::string);
+
+    /// useful for CPU and GPU work.
     VSG_array(byteArray, int8_t);
     VSG_array(ubyteArray, uint8_t);
     VSG_array(shortArray, int16_t);
     VSG_array(ushortArray, uint16_t);
     VSG_array(intArray, int32_t);
     VSG_array(uintArray, uint32_t);
+    VSG_array(int64Array, int64_t);
+    VSG_array(uint64Array, uint64_t);
     VSG_array(floatArray, float);
     VSG_array(doubleArray, double);
+
+    VSG_array(quatArray, quat);
+    VSG_array(dquatArray, dquat);
 
     VSG_array(vec2Array, vec2);
     VSG_array(vec3Array, vec3);

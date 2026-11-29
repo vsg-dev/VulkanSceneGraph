@@ -17,13 +17,14 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include <vsg/app/RenderGraph.h>
 #include <vsg/app/View.h>
 #include <vsg/io/Logger.h>
-#include <vsg/nodes/Light.h>
+#include <vsg/lighting/Light.h>
 #include <vsg/nodes/Switch.h>
 #include <vsg/state/BindDescriptorSet.h>
 #include <vsg/state/DescriptorBuffer.h>
 #include <vsg/state/DescriptorImage.h>
 #include <vsg/threading/OperationThreads.h>
 #include <vsg/threading/Affinity.h>
+#include <vsg/utils/ShaderSet.h>
 
 namespace vsg
 {
@@ -91,7 +92,7 @@ namespace vsg
         void record(CommandBuffer& commandBuffer) const override;
 
     protected:
-        virtual ~BindViewDescriptorSets() {}
+        ~BindViewDescriptorSets() override {}
     };
     VSG_type_name(vsg::BindViewDescriptorSets);
 
@@ -139,6 +140,9 @@ namespace vsg
 
         View* view = nullptr;
 
+        // ShaderSet to guide the set up of lightData, viewportData and shadowMap Descriptors & DescriptorSet(s).
+        ref_ptr<ShaderSet> shaderSet;
+
         ref_ptr<vec4Array> lightData;
         ref_ptr<BufferInfo> lightDataBufferInfo;
 
@@ -146,23 +150,28 @@ namespace vsg
         ref_ptr<BufferInfo> viewportDataBufferInfo;
 
         ref_ptr<Image> shadowDepthImage;
-        ref_ptr<DescriptorImage> shadowMapImages;
-        ref_ptr<DescriptorImage> shadowMapDirectSamplerDescriptor;
-        ref_ptr<DescriptorImage> shadowMapShadowSamplerDescriptor;
 
         ref_ptr<DescriptorSetLayout> descriptorSetLayout;
-        ref_ptr<DescriptorBuffer> descriptor;
         ref_ptr<DescriptorSet> descriptorSet;
+
+        double LODScale = 1.0;
 
         // shadow map hints
         double maxShadowDistance = 1e8;
-        double shadowMapBias = 0.005;
         double lambda = 0.5;
         uint32_t numThreads = 4;
 
         bool compiled = false;
 
-        // single threaded shadow backend.
+        ref_ptr<ShadowMapBiasValue> shadowMapBias;
+        ref_ptr<BufferInfo> shadowMapBiasBufferInfo;
+
+        // map of Light's that we wish to override their ShadowSettings,
+        // assigning shadowSettingsOverride[{}] = shadowSettings will override all Light not otherwise explicitly matched.
+        std::map<ref_ptr<const Light>, ref_ptr<ShadowSettings>> shadowSettingsOverride;
+
+        virtual ref_ptr<ShadowSettings> getActiveShadowSettings(const Light* light) const;
+
         ref_ptr<CommandGraph> preRenderCommandGraph;
         ref_ptr<Switch> preRenderSwitch;
 
@@ -184,7 +193,7 @@ namespace vsg
         mutable std::vector<ShadowMap> shadowMaps;
 
     protected:
-        ~ViewDependentState();
+        ~ViewDependentState() override;
     };
     VSG_type_name(vsg::ViewDependentState);
 

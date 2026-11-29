@@ -50,7 +50,7 @@ namespace vsg
         };
 
         constexpr t_plane() :
-            value{0.0, 0.0, 0.0, 0.0} {}
+            value{numbers<value_type>::zero(), numbers<value_type>::zero(), numbers<value_type>::zero(), numbers<value_type>::zero()} {}
 
         constexpr t_plane(const t_plane& pl) :
             value{pl[0], pl[1], pl[2], pl[3]} {}
@@ -77,7 +77,7 @@ namespace vsg
         constexpr explicit t_plane(const t_vec4<T>& v) :
             value{v[0], v[1], v[2], v[3]} {}
 
-        constexpr std::size_t size() const { return 4; }
+        constexpr static std::size_t size() { return 4; }
 
         value_type& operator[](std::size_t i) { return value[i]; }
         value_type operator[](std::size_t i) const { return value[i]; }
@@ -100,7 +100,7 @@ namespace vsg
             value[3] = in_d;
         }
 
-        bool valid() const { return n.x != 0.0 && n.y != 0.0 && n.z != 0.0; }
+        bool valid() const { return n.x != numbers<value_type>::zero() || n.y != numbers<value_type>::zero() || n.z != numbers<value_type>::zero(); }
 
         explicit operator bool() const noexcept { return valid(); }
 
@@ -110,6 +110,7 @@ namespace vsg
 
     using plane = t_plane<float>;
     using dplane = t_plane<double>;
+    using ldplane = t_plane<long double>;
 
     VSG_type_name(vsg::plane);
     VSG_type_name(vsg::dplane);
@@ -167,6 +168,25 @@ namespace vsg
     constexpr bool intersect(const Polytope& polytope, const t_sphere<T>& s)
     {
         return intersect(polytope.begin(), polytope.end(), s);
+    }
+
+    /** return true if bounding sphere wholly or partially intersects with convex polytope defined by a list of planes with normals pointing inwards towards center of the polytope. */
+    template<class PlaneItr, typename T>
+    constexpr bool inside(PlaneItr first, PlaneItr last, const t_vec3<T>& v, T epsilon = 1e-10)
+    {
+        const auto negative_epsilon = -epsilon;
+        for (auto itr = first; itr != last; ++itr)
+        {
+            if (distance(*itr, v) < negative_epsilon) return false;
+        }
+        return true;
+    }
+
+    /** return true if bounding sphere wholly or partially intersects with convex polytope defined by a list of planes with normals pointing inwards towards center of the polytope. */
+    template<class Polytope, typename T>
+    constexpr bool inside(const Polytope& polytope, const t_vec3<T>& v, T epsilon = 1e-10)
+    {
+        return inside(polytope.begin(), polytope.end(), v, epsilon);
     }
 } // namespace vsg
 

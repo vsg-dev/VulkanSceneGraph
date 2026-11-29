@@ -47,11 +47,11 @@ namespace vsg
         /// create the Querypool
         void compile(Device* device);
 
-        /// call compile(context.deivce)
+        /// call compile(context.device)
         void compile(Context& context);
 
     protected:
-        ~QueryPool();
+        ~QueryPool() override;
 
         VkQueryPool _queryPool{};
         ref_ptr<Device> _device{};

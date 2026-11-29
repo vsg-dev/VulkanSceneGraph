@@ -42,7 +42,7 @@ namespace vsg
 
         constexpr t_box& operator=(const t_box&) = default;
 
-        constexpr std::size_t size() const { return 6; }
+        constexpr static std::size_t size() { return 6; }
 
         value_type& operator[](std::size_t i) { return data()[i]; }
         value_type operator[](std::size_t i) const { return data()[i]; }
@@ -88,11 +88,13 @@ namespace vsg
         }
     };
 
-    using box = t_box<float>;   /// float box class
-    using dbox = t_box<double>; /// double box class
+    using box = t_box<float>;         /// float box class
+    using dbox = t_box<double>;       /// double box class
+    using ldbox = t_box<long double>; /// double box class
 
     VSG_type_name(vsg::box);
     VSG_type_name(vsg::dbox);
+    VSG_type_name(vsg::ldbox);
 
     template<typename T>
     constexpr bool operator==(const t_box<T>& lhs, const t_box<T>& rhs)

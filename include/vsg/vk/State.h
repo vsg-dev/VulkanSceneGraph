@@ -19,54 +19,67 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include <vsg/vk/CommandBuffer.h>
 
 #include <array>
-#include <map>
 #include <stack>
 
 namespace vsg
 {
 
 #define POLYTOPE_SIZE 5
+#define STATESTACK_SIZE 16
 
     /// StateStack used internally by vsg::State to manage stack of vsg::StateCommand
     template<class T>
     class StateStack
     {
     public:
-        StateStack() :
-            dirty(false) {}
+        StateStack() = default;
+        StateStack(const StateStack& rhs) = default;
 
-        using Stack = std::stack<ref_ptr<const T>>;
+        using Stack = std::array<const T*, STATESTACK_SIZE>;
         Stack stack;
-        bool dirty;
+        size_t pos = 0;
 
-        template<class R>
-        inline void push(ref_ptr<R> value)
+        StateStack& operator=(const StateStack& rhs)
         {
-            stack.push(value);
-            dirty = true;
+            stack = rhs.stack;
+            pos = rhs.pos;
+            dirty();
+
+            return *this;
         }
 
-        template<class R>
-        inline void push(R* value)
+        inline void reset()
         {
-            stack.push(ref_ptr<const T>(value));
-            dirty = true;
+            pos = 0;
+            stack[0] = nullptr;
+        }
+
+        inline void dirty()
+        {
+            stack[0] = nullptr;
+        }
+
+        inline void push(const T* value)
+        {
+            stack[++pos] = value;
         }
 
         inline void pop()
         {
-            stack.pop();
-            dirty = !stack.empty();
+            --pos;
         }
-        size_t size() const { return stack.size(); }
-        const T* top() const { return stack.top(); }
+
+        bool empty() const { return pos == 0; }
+        size_t size() const { return pos; }
+        const T* top() const { return stack[pos]; }
 
         inline void record(CommandBuffer& commandBuffer)
         {
-            if (dirty)
+            const T* current = stack[pos];
+            if (current != stack[0])
             {
-                stack.top()->record(commandBuffer);
-                dirty = false;
+                current->record(commandBuffer);
+                stack[0] = current;
             }
         }
     };
@@ -75,7 +88,7 @@ namespace vsg
     class MatrixStack
     {
     public:
-        MatrixStack(uint32_t in_offset = 0) :
+        explicit MatrixStack(uint32_t in_offset = 0) :
             offset(in_offset)
         {
             // make sure there is an initial matrix
@@ -88,6 +101,15 @@ namespace vsg
         std::stack<dmat4> matrixStack;
         uint32_t offset = 0;
         bool dirty = false;
+
+        MatrixStack& operator=(const MatrixStack& rhs)
+        {
+            matrixStack = rhs.matrixStack;
+            offset = rhs.offset;
+            dirty = true;
+
+            return *this;
+        }
 
         inline void set(const mat4& matrix)
         {
@@ -201,10 +223,20 @@ namespace vsg
             value_type f = -proj[1][1];
             value_type sc = f * std::sqrt(square(mv[0][0]) + square(mv[1][0]) + square(mv[2][0]) + square(mv[0][1]) + square(mv[1][1]) + square(mv[2][1])) * 0.5;
             value_type inv_scale = value_type(1.0) / sc;
-            lodScale.set(mv[0][2] * inv_scale,
-                         mv[1][2] * inv_scale,
-                         mv[2][2] * inv_scale,
-                         mv[3][2] * inv_scale);
+
+            if (proj[2][3] == value_type(0.0))
+            {
+                // For an orthographic projection the projected size of a bounding sphere is independent of
+                // its distance from the eye (proj[2][3] == 0: there is no perspective divide).
+                lodScale.set(value_type(0.0), value_type(0.0), value_type(0.0), inv_scale);
+            }
+            else
+            {
+                lodScale.set(mv[0][2] * inv_scale,
+                             mv[1][2] * inv_scale,
+                             mv[2][2] * inv_scale,
+                             mv[3][2] * inv_scale);
+            }
         }
 
         template<typename T>
@@ -224,16 +256,13 @@ namespace vsg
     };
 
     /// vsg::State is used by vsg::RecordTraversal to manage state stacks, projection and modelview matrices and frustum stacks.
-    class State : public Inherit<Object, State>
+    class VSG_DECLSPEC State : public Inherit<Object, State>
     {
     public:
-        explicit State(uint32_t maxSlot) :
-            dirty(false),
-            stateStacks(maxSlot + 1)
-        {
-        }
+        explicit State(const Slots& in_maxSlots);
 
-        using StateStacks = std::vector<StateStack<StateCommand>>;
+        using StateCommandStack = StateStack<StateCommand>;
+        using StateStacks = std::vector<StateCommandStack>;
 
         ref_ptr<CommandBuffer> _commandBuffer;
 
@@ -250,10 +279,43 @@ namespace vsg
         dmat4 inheritedViewMatrix;
         dmat4 inheritedViewTransform;
 
+        Slots maxSlots;
+        uint32_t activeMaxStateSlot = 0;
+
         StateStacks stateStacks;
+
+        uint32_t viewportStateHint = 0;
 
         MatrixStack projectionMatrixStack{0};
         MatrixStack modelviewMatrixStack{64};
+
+        void reserve(const Slots& in_maxSlots);
+
+        void connect(ref_ptr<CommandBuffer> commandBuffer);
+
+        void reset();
+
+        enum InheritanceMask
+        {
+            INHERIT_STATE = (1 << 0),
+            INHERIT_VIEWPORT_STATE_HINT = (1 << 1),
+            INHERIT_VIEW_SETTINGS = (1 << 2),
+            INHERIT_MATRICES = (1 << 4),
+            INHERIT_ALL = INHERIT_STATE | INHERIT_VIEWPORT_STATE_HINT | INHERIT_VIEW_SETTINGS | INHERIT_MATRICES
+        };
+
+        InheritanceMask inheritanceMask = InheritanceMask::INHERIT_ALL;
+
+        void inherit(const State& state);
+
+        inline void dirtyStateStacks()
+        {
+            dirty = true;
+            for (auto& stateStack : stateStacks)
+            {
+                stateStack.dirty();
+            }
+        }
 
         void setInhertiedViewProjectionAndViewMatrix(const dmat4& projMatrix, const dmat4& viewMatrix)
         {
@@ -287,10 +349,13 @@ namespace vsg
         {
             if (dirty)
             {
-                for (auto& stateStack : stateStacks)
+                for (uint32_t slot = 0; slot <= activeMaxStateSlot; ++slot)
                 {
-                    stateStack.record(*_commandBuffer);
+                    stateStacks[slot].record(*_commandBuffer);
                 }
+
+                // reset the active maxslot to the minimum required
+                activeMaxStateSlot = maxSlots.state;
 
                 projectionMatrixStack.record(*_commandBuffer);
                 modelviewMatrixStack.record(*_commandBuffer);
@@ -298,6 +363,56 @@ namespace vsg
                 dirty = false;
             }
         }
+
+        template<typename Iterator>
+        inline void push(Iterator begin, Iterator end)
+        {
+            for (auto itr = begin; itr != end; ++itr)
+            {
+                stateStacks[(*itr)->slot].push((*itr));
+            }
+            dirty = true;
+        }
+
+        inline void push(const StateCommands& commands)
+        {
+            push(commands.begin(), commands.end());
+        }
+
+        template<typename Iterator>
+        inline void pop(Iterator begin, Iterator end)
+        {
+            for (auto itr = begin; itr != end; ++itr)
+            {
+                stateStacks[(*itr)->slot].pop();
+            }
+            dirty = true;
+        }
+
+        inline void pop(const StateCommands& commands)
+        {
+            pop(commands.begin(), commands.end());
+        }
+
+        inline void push(ref_ptr<StateCommand> command)
+        {
+            stateStacks[command->slot].push(command);
+            dirty = true;
+        }
+
+        inline void pop(ref_ptr<StateCommand> command)
+        {
+            stateStacks[command->slot].pop();
+            dirty = true;
+        }
+
+        void pushView(ref_ptr<StateCommand> command);
+
+        void popView(ref_ptr<StateCommand> command);
+
+        void pushView(const View& view);
+
+        void popView(const View& view);
 
         inline void pushFrustum()
         {

@@ -72,13 +72,16 @@ namespace vsg
 
         void traverse(Visitor& visitor) override { t_traverse(*this, visitor); }
         void traverse(ConstVisitor& visitor) const override { t_traverse(*this, visitor); }
-        void traverse(RecordTraversal& visitor) const override { t_traverse(*this, visitor); }
+        void traverse(RecordTraversal& visitor) const override
+        {
+            for (auto& child : children) child->accept(visitor);
+        }
 
         void read(Input& input) override;
         void write(Output& output) const override;
 
     protected:
-        virtual ~StateGroup();
+        ~StateGroup() override;
     };
     VSG_type_name(vsg::StateGroup);
 

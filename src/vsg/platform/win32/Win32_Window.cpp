@@ -10,10 +10,9 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 </editor-fold> */
 
-#include <vsg/core/Exception.h>
 #include <vsg/io/Logger.h>
-#include <vsg/io/Options.h>
 #include <vsg/platform/win32/Win32_Window.h>
+#include <vsg/ui/ApplicationEvent.h>
 #include <vsg/ui/ScrollWheelEvent.h>
 
 using namespace vsg;
@@ -31,6 +30,7 @@ namespace vsg
 
 namespace vsgWin32
 {
+
     class VSG_DECLSPEC Win32Surface : public vsg::Surface
     {
     public:
@@ -55,11 +55,38 @@ namespace vsgWin32
     LRESULT CALLBACK Win32WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     {
         Win32_Window* win = reinterpret_cast<Win32_Window*>(GetWindowLongPtr(hwnd, GWLP_USERDATA));
-        if (win != nullptr) return win->handleWin32Messages(msg, wParam, lParam);
+        if (win != nullptr)
+        {
+#if 1
+            // return if vsg::Win32_Window is able to handle it, otherwise fallback to the ::DefWindowProc(..) below
+            if (win->handleWin32Messages(msg, wParam, lParam)) return 0;
+#else
+            win->handleWin32Messages(msg, wParam, lParam);
+#endif
+        }
         return ::DefWindowProc(hwnd, msg, wParam, lParam);
     }
 
 } // namespace vsgWin32
+
+vsg::Exception vsgWin32::getLastErrorAsException(const std::string_view& prefix)
+{
+    DWORD errorCode = GetLastError();
+    if (errorCode == NOERROR) return Exception{std::string(prefix), 0};
+
+    // Hopefully the error will be representable with the current eight-bit code page as Exception doesn't support wide strings
+    LPSTR buffer;
+    // Ignore the dodgy cast from pointer-to-pointer to pointer
+    // the argument should really be a union of those types as it's interpreted differently depending on the flags passed
+    std::size_t length = FormatMessageA(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                                        nullptr, errorCode, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), (LPSTR)&buffer, 0, nullptr);
+
+    std::string message(buffer, length);
+    LocalFree(buffer);
+
+    if (!prefix.empty()) message.insert(message.begin(), prefix.begin(), prefix.end());
+    return Exception{message, static_cast<int>(errorCode)};
+}
 
 KeyboardMap::KeyboardMap()
 {
@@ -117,7 +144,7 @@ KeyboardMap::KeyboardMap()
             {VK_RETURN                            ,              KEY_Return},
             {VK_SHIFT                             ,              KEY_Undefined},
             {VK_CONTROL                           ,              KEY_Undefined},
-            {VK_MENU                              ,              KEY_Undefined},
+            {VK_MENU                              ,              KEY_Alt_L},
             {VK_PAUSE                             ,              KEY_Pause},
             {VK_CAPITAL                           ,              KEY_Undefined},
             {VK_KANA                              ,              KEY_Undefined},
@@ -144,7 +171,7 @@ KeyboardMap::KeyboardMap()
             {VK_RIGHT                             ,              KEY_Right    },
             {VK_DOWN                              ,              KEY_Down     },
             {VK_SELECT                            ,              KEY_Select},
-            {VK_PRINT                             ,              KEY_Print},
+            {VK_SNAPSHOT                          ,              KEY_Print},
             {VK_EXECUTE                           ,              KEY_Execute},
             {VK_SNAPSHOT                          ,              KEY_Undefined},
             {VK_INSERT                            ,              KEY_Insert},
@@ -152,24 +179,24 @@ KeyboardMap::KeyboardMap()
             {VK_HELP                              ,              KEY_Help},
             {VK_LWIN                              ,              KEY_Super_L},
             {VK_RWIN                              ,              KEY_Super_R},
-            {VK_APPS                              ,              KEY_Undefined},
+            {VK_APPS                              ,              KEY_Menu},
             {VK_SLEEP                             ,              KEY_Undefined},
-            {VK_NUMPAD0                           ,              KEY_Undefined},
-            {VK_NUMPAD1                           ,              KEY_Undefined},
-            {VK_NUMPAD2                           ,              KEY_Undefined},
-            {VK_NUMPAD3                           ,              KEY_Undefined},
-            {VK_NUMPAD4                           ,              KEY_Undefined},
-            {VK_NUMPAD5                           ,              KEY_Undefined},
-            {VK_NUMPAD6                           ,              KEY_Undefined},
-            {VK_NUMPAD7                           ,              KEY_Undefined},
-            {VK_NUMPAD8                           ,              KEY_Undefined},
-            {VK_NUMPAD9                           ,              KEY_Undefined},
-            {VK_MULTIPLY                          ,              KEY_Undefined},
-            {VK_ADD                               ,              KEY_Undefined},
-            {VK_SEPARATOR                         ,              KEY_Undefined},
-            {VK_SUBTRACT                          ,              KEY_Undefined},
-            {VK_DECIMAL                           ,              KEY_Undefined},
-            {VK_DIVIDE                            ,              KEY_Undefined},
+            {VK_NUMPAD0                           ,              KEY_KP_0},
+            {VK_NUMPAD1                           ,              KEY_KP_1},
+            {VK_NUMPAD2                           ,              KEY_KP_2},
+            {VK_NUMPAD3                           ,              KEY_KP_3},
+            {VK_NUMPAD4                           ,              KEY_KP_4},
+            {VK_NUMPAD5                           ,              KEY_KP_5},
+            {VK_NUMPAD6                           ,              KEY_KP_6},
+            {VK_NUMPAD7                           ,              KEY_KP_7},
+            {VK_NUMPAD8                           ,              KEY_KP_8},
+            {VK_NUMPAD9                           ,              KEY_KP_9},
+            {VK_MULTIPLY                          ,              KEY_KP_Multiply},
+            {VK_ADD                               ,              KEY_KP_Add},
+            {VK_SEPARATOR                         ,              KEY_KP_Separator},
+            {VK_SUBTRACT                          ,              KEY_KP_Subtract},
+            {VK_DECIMAL                           ,              KEY_KP_Decimal},
+            {VK_DIVIDE                            ,              KEY_KP_Divide},
             {VK_F1                                ,              KEY_F1},
             {VK_F2                                ,              KEY_F2},
             {VK_F3                                ,              KEY_F3},
@@ -194,6 +221,7 @@ KeyboardMap::KeyboardMap()
             {VK_F22                               ,              KEY_F22},
             {VK_F23                               ,              KEY_F23},
             {VK_F24                               ,              KEY_F24},
+#if _WIN32_WINNT >= 0x0604
             {VK_NAVIGATION_VIEW                   ,              KEY_Undefined},   // reserved
             {VK_NAVIGATION_MENU                   ,              KEY_Undefined},   // reserved
             {VK_NAVIGATION_UP                     ,              KEY_Undefined},   // reserved
@@ -202,14 +230,15 @@ KeyboardMap::KeyboardMap()
             {VK_NAVIGATION_RIGHT                  ,              KEY_Undefined},   // reserved
             {VK_NAVIGATION_ACCEPT                 ,              KEY_Undefined},   // reserved
             {VK_NAVIGATION_CANCEL                 ,              KEY_Undefined},   // reserved
+#endif
             {VK_NUMLOCK                           ,              KEY_Undefined},
-            {VK_SCROLL                            ,              KEY_Undefined},
+            {VK_SCROLL                            ,              KEY_Scroll_Lock},
             {VK_LSHIFT                            ,              KEY_Shift_L},
             {VK_RSHIFT                            ,              KEY_Shift_R},
             {VK_LCONTROL                          ,              KEY_Control_L},
             {VK_RCONTROL                          ,              KEY_Control_R},
-            {VK_LMENU                             ,              KEY_Menu},
-            {VK_RMENU                             ,              KEY_Menu},
+            {VK_LMENU                             ,              KEY_Alt_L},
+            {VK_RMENU                             ,              KEY_Alt_R},
             {VK_BROWSER_BACK                      ,              KEY_Undefined},
             {VK_BROWSER_FORWARD                   ,              KEY_Undefined},
             {VK_BROWSER_REFRESH                   ,              KEY_Undefined},
@@ -235,6 +264,7 @@ KeyboardMap::KeyboardMap()
             {VK_OEM_PERIOD                        ,              KEY_Period   },    // '.' any country
             {VK_OEM_2                             ,              KEY_Slash    },    // '/?' for US
             {VK_OEM_3                             ,              KEY_Tilde    },    // '`~' for US
+#if _WIN32_WINNT >= 0x0604
             {VK_GAMEPAD_A                         ,              KEY_Undefined},
             {VK_GAMEPAD_B                         ,              KEY_Undefined},
             {VK_GAMEPAD_X                         ,              KEY_Undefined},
@@ -259,6 +289,7 @@ KeyboardMap::KeyboardMap()
             {VK_GAMEPAD_RIGHT_THUMBSTICK_DOWN     ,              KEY_Undefined},
             {VK_GAMEPAD_RIGHT_THUMBSTICK_RIGHT    ,              KEY_Undefined},
             {VK_GAMEPAD_RIGHT_THUMBSTICK_LEFT     ,              KEY_Undefined},
+#endif
             {VK_OEM_4                             ,              KEY_Leftbracket},  //  '[{' for US
             {VK_OEM_5                             ,              KEY_Backslash},    //  '\|' for US
             {VK_OEM_6                             ,              KEY_Rightbracket}, //  ']}' for US
@@ -345,7 +376,7 @@ Win32_Window::Win32_Window(vsg::ref_ptr<WindowTraits> traits) :
         if (::RegisterClassEx(&wc) == 0)
         {
             auto lastError = ::GetLastError();
-            if (lastError != ERROR_CLASS_ALREADY_EXISTS) throw Exception{"Error: vsg::Win32_Window::Win32_Window(...) failed to create Window, could not register window class.", VK_ERROR_INITIALIZATION_FAILED};
+            if (lastError != ERROR_CLASS_ALREADY_EXISTS) throw getLastErrorAsException("vsg::Win32_Window::Win32_Window(...) failed to create Window, could not register window class :");
         }
 
         // fetch screen display information
@@ -364,13 +395,15 @@ Win32_Window::Win32_Window(vsg::ref_ptr<WindowTraits> traits) :
 
         // assume a traits->screenNum of < 0 will default to screen 0
         int32_t screenNum = traits->screenNum < 0 ? 0 : traits->screenNum;
-        if (screenNum >= static_cast<int32_t>(displayDevices.size())) throw Exception{"Error: vsg::Win32_Window::Win32_Window(...) failed to create Window, screenNum is out of range.", VK_ERROR_INVALID_EXTERNAL_HANDLE};
+        if (screenNum >= static_cast<int32_t>(displayDevices.size()))
+            throw Exception{"Error: vsg::Win32_Window::Win32_Window(...) failed to create Window, screenNum is out of range.", VK_ERROR_INVALID_EXTERNAL_HANDLE};
 
         DEVMODE deviceMode;
         deviceMode.dmSize = sizeof(deviceMode);
         deviceMode.dmDriverExtra = 0;
 
-        if (!::EnumDisplaySettings(displayDevices[screenNum].DeviceName, ENUM_CURRENT_SETTINGS, &deviceMode)) throw Exception{"Error: vsg::Win32_Window::Win32_Window(...) failed to create Window, EnumDisplaySettings failed to fetch display settings.", VK_ERROR_INVALID_EXTERNAL_HANDLE};
+        if (!::EnumDisplaySettings(displayDevices[screenNum].DeviceName, ENUM_CURRENT_SETTINGS, &deviceMode))
+            throw getLastErrorAsException("vsg::Win32_Window::Win32_Window(...) failed to create Window, EnumDisplaySettings failed to fetch display settings : ");
 
         // setup window rect and style
         int32_t screenx = 0;
@@ -401,7 +434,8 @@ Win32_Window::Win32_Window(vsg::ref_ptr<WindowTraits> traits) :
                                  WS_EX_LTRREADING;
 
                 // if decorated call adjust to account for borders etc
-                if (!::AdjustWindowRectEx(&windowRect, windowStyle, FALSE, extendedStyle)) throw Exception{"Error: vsg::Win32_Window::Win32_Window(...) failed to create Window, AdjustWindowRectEx failed.", VK_ERROR_INVALID_EXTERNAL_HANDLE};
+                if (!::AdjustWindowRectEx(&windowRect, windowStyle, FALSE, extendedStyle))
+                    throw getLastErrorAsException("vsg::Win32_Window::Win32_Window(...) failed to create Window, AdjustWindowRectEx failed : ");
             }
         }
         else
@@ -420,13 +454,18 @@ Win32_Window::Win32_Window(vsg::ref_ptr<WindowTraits> traits) :
                                    windowRect.left, windowRect.top, windowRect.right - windowRect.left, windowRect.bottom - windowRect.top,
                                    NULL, NULL, ::GetModuleHandle(NULL), NULL);
 
-        if (_window == nullptr) throw Exception{"Error: vsg::Win32_Window::Win32_Window(...) failed to create Window, CreateWindowEx did not return a valid window handle.", VK_ERROR_INVALID_EXTERNAL_HANDLE};
+        if (_window == nullptr) throw getLastErrorAsException("vsg::Win32_Window::Win32_Window(...) failed to create Window, CreateWindowEx did not return a valid window handle : ");
 
         // set window handle user data pointer to hold ref to this so we can retrieve in WindowsProc
-        SetWindowLongPtr(_window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+        // this function lies about failing so we must jump through some hoops
+        // https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowlongptra#return-value
+        SetLastError(NOERROR);
+        if (!SetWindowLongPtr(_window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this)) && GetLastError() != NOERROR)
+            throw getLastErrorAsException("vsg::Win32_Window::Win32_Window(...) SetWindowLongPtr(..) failed : ");
 
         // reposition once the window has been created to account for borders etc
-        ::SetWindowPos(_window, nullptr, screenx, screeny, windowRect.right - windowRect.left, windowRect.bottom - windowRect.top, 0);
+        if (!::SetWindowPos(_window, nullptr, screenx, screeny, windowRect.right - windowRect.left, windowRect.bottom - windowRect.top, 0))
+            throw getLastErrorAsException("vsg::Win32_Window::Win32_Window(...) SetWindowPos(..) failed : ");
 
         traits->x = windowRect.left;
         traits->y = windowRect.top;
@@ -434,12 +473,14 @@ Win32_Window::Win32_Window(vsg::ref_ptr<WindowTraits> traits) :
 
         ShowWindow(_window, SW_SHOW);
         SetForegroundWindow(_window);
-        SetFocus(_window);
+        if (!SetFocus(_window))
+            throw getLastErrorAsException("vsg::Win32_Window::Win32_Window(...) SetFocus(..) failed : ");
     }
 
     // get client rect to find final width and height of the view
     RECT clientRect;
-    ::GetClientRect(_window, &clientRect);
+    if (!::GetClientRect(_window, &clientRect))
+        throw getLastErrorAsException("vsg::Win32_Window::Win32_Window(...) GetClientRect(..) failed : ");
 
     uint32_t finalWidth = clientRect.right - clientRect.left;
     uint32_t finalHeight = clientRect.bottom - clientRect.top;
@@ -458,21 +499,211 @@ Win32_Window::Win32_Window(vsg::ref_ptr<WindowTraits> traits) :
 
     traits->nativeWindow = _window;
 
+    if (traits->dragAndDrop)
+    {
+        _initDrop();
+    }
+
     _windowMapped = true;
+}
+
+// The OLE side of the file drop support. Every callback records what happened and returns
+// immediately; the events are emitted from pollEvents() so that no application code runs from
+// inside a window message, and the answer given to the source is the one the application gave to
+// the previous frame's DropHoverEvent.
+struct Win32_Window::DropTarget : public IDropTarget
+{
+    Win32_Window* _owner = nullptr;
+    LONG _refCount = 1;
+
+    static vsg::Paths pathsFrom(IDataObject* data)
+    {
+        vsg::Paths paths;
+        if (!data) return paths;
+
+        FORMATETC format = {CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+        STGMEDIUM medium;
+        if (FAILED(data->GetData(&format, &medium))) return paths;
+
+        auto drop = static_cast<HDROP>(GlobalLock(medium.hGlobal));
+        if (drop)
+        {
+            auto count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
+            for (UINT i = 0; i < count; ++i)
+            {
+                wchar_t buffer[MAX_PATH * 4];
+                if (DragQueryFileW(drop, i, buffer, static_cast<UINT>(sizeof(buffer) / sizeof(buffer[0]))) == 0) continue;
+
+                paths.push_back(vsg::Path(buffer));
+            }
+
+            GlobalUnlock(medium.hGlobal);
+        }
+
+        ReleaseStgMedium(&medium);
+
+        return paths;
+    }
+
+    void setPosition(POINTL point)
+    {
+        POINT client = {point.x, point.y};
+        ScreenToClient(_owner->_window, &client);
+
+        _owner->_dropX = client.x;
+        _owner->_dropY = client.y;
+    }
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** object) override
+    {
+        if (riid == IID_IUnknown || riid == IID_IDropTarget)
+        {
+            *object = static_cast<IDropTarget*>(this);
+            AddRef();
+            return S_OK;
+        }
+
+        *object = nullptr;
+
+        return E_NOINTERFACE;
+    }
+
+    ULONG STDMETHODCALLTYPE AddRef() override { return InterlockedIncrement(&_refCount); }
+
+    ULONG STDMETHODCALLTYPE Release() override
+    {
+        auto count = InterlockedDecrement(&_refCount);
+        if (count == 0) delete this;
+
+        return count;
+    }
+
+    HRESULT STDMETHODCALLTYPE DragEnter(IDataObject* data, DWORD, POINTL point, DWORD* effect) override
+    {
+        auto paths = pathsFrom(data);
+        if (paths.empty())
+        {
+            *effect = DROPEFFECT_NONE;
+            return S_OK;
+        }
+
+        _owner->_dropPaths = paths;
+        _owner->_dropHovering = true;
+        _owner->_dropAccepted = false;
+        setPosition(point);
+
+        // Nothing has been asked yet, so refuse until the application has seen a hover event.
+        *effect = DROPEFFECT_NONE;
+
+        return S_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE DragOver(DWORD, POINTL point, DWORD* effect) override
+    {
+        if (!_owner->_dropHovering)
+        {
+            *effect = DROPEFFECT_NONE;
+            return S_OK;
+        }
+
+        setPosition(point);
+
+        *effect = _owner->_dropAccepted ? DROPEFFECT_COPY : DROPEFFECT_NONE;
+
+        return S_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE DragLeave() override
+    {
+        if (_owner->_dropHovering)
+        {
+            _owner->bufferedEvents.emplace_back(vsg::DropLeaveEvent::create(_owner, vsg::clock::now(), _owner->_dropX, _owner->_dropY));
+        }
+
+        _owner->_dropHovering = false;
+        _owner->_dropAccepted = false;
+        _owner->_dropPaths.clear();
+
+        return S_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE Drop(IDataObject* data, DWORD, POINTL point, DWORD* effect) override
+    {
+        setPosition(point);
+
+        auto paths = pathsFrom(data);
+        if (paths.empty()) paths = _owner->_dropPaths;
+
+        vsg::clock::time_point event_time = vsg::clock::now();
+        if (_owner->_dropAccepted && !paths.empty())
+        {
+            _owner->bufferedEvents.emplace_back(vsg::DropFilesEvent::create(_owner, event_time, _owner->_dropX, _owner->_dropY, paths));
+        }
+        _owner->bufferedEvents.emplace_back(vsg::DropLeaveEvent::create(_owner, event_time, _owner->_dropX, _owner->_dropY));
+
+        *effect = _owner->_dropAccepted && !paths.empty() ? DROPEFFECT_COPY : DROPEFFECT_NONE;
+
+        _owner->_dropHovering = false;
+        _owner->_dropAccepted = false;
+        _owner->_dropPaths.clear();
+
+        return S_OK;
+    }
+};
+
+void Win32_Window::_initDrop()
+{
+    // OleInitialize returns S_FALSE if the thread is already in an apartment, which is fine: the
+    // OLE specific setup that RegisterDragDrop needs is still done.
+    if (FAILED(OleInitialize(nullptr)))
+    {
+        vsg::warn("Win32_Window::_initDrop() OleInitialize failed, file drops are not available.");
+        return;
+    }
+
+    auto dropTarget = new DropTarget();
+    dropTarget->_owner = this;
+
+    if (FAILED(RegisterDragDrop(_window, dropTarget)))
+    {
+        dropTarget->Release();
+
+        vsg::warn("Win32_Window::_initDrop() RegisterDragDrop failed, file drops are not available.");
+
+        return;
+    }
+
+    _dropTarget = dropTarget;
+}
+
+void Win32_Window::_shutdownDrop()
+{
+    if (!_dropTarget) return;
+
+    RevokeDragDrop(_window);
+
+    // Deliberately no OleUninitialize: the application may share this thread's apartment with other
+    // OLE users, such as the native file dialogs.
+    _dropTarget->Release();
+    _dropTarget = nullptr;
 }
 
 Win32_Window::~Win32_Window()
 {
     clear();
 
+    _shutdownDrop();
+
     if (_window != nullptr)
     {
-        vsg::debug("Calling DestroyWindow(_window);");
-
         TCHAR className[MAX_PATH];
         GetClassName(_window, className, MAX_PATH);
 
-        ::DestroyWindow(_window);
+        if (!::DestroyWindow(_window))
+        {
+            vsg::warn(getLastErrorAsException("Win32_Window::~Win32_Window() ::DestroyWindow(_window) failed : "));
+        }
+
         _window = nullptr;
 
         // when should we unregister??
@@ -501,6 +732,14 @@ bool Win32_Window::pollEvents(vsg::UIEvents& events)
 {
     vsg::clock::time_point event_time = vsg::clock::now();
 
+    // Read back the answer the application gave to last frame's hover event, so the source can be
+    // told whether a drop would be accepted at the position it last reported.
+    if (_dropHoverEvent)
+    {
+        _dropAccepted = _dropHoverEvent->accept;
+        _dropHoverEvent = {};
+    }
+
     MSG msg;
 
     while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE))
@@ -517,53 +756,76 @@ bool Win32_Window::pollEvents(vsg::UIEvents& events)
         }
     }
 
+    if (_dropHovering)
+    {
+        // Ask the application afresh every frame rather than only when the source reports a new
+        // position, so that a handler which changes its mind under a stationary cursor still gets
+        // to update the answer given by the next DragOver.
+        _dropHoverEvent = vsg::DropHoverEvent::create(this, event_time, _dropX, _dropY, _dropPaths);
+        bufferedEvents.emplace_back(_dropHoverEvent);
+    }
+
     return Window::pollEvents(events);
 }
 
 void Win32_Window::resize()
 {
     RECT windowRect;
-    GetClientRect(_window, &windowRect);
+    if (GetClientRect(_window, &windowRect))
+    {
+        _extent2D.width = windowRect.right - windowRect.left;
+        _extent2D.height = windowRect.bottom - windowRect.top;
 
-    _extent2D.width = windowRect.right - windowRect.left;
-    _extent2D.height = windowRect.bottom - windowRect.top;
-
-    buildSwapchain();
+        buildSwapchain();
+    }
+    else
+    {
+        vsg::warn("Win32_Window::resize() GetClientRect(..) call failed unable to rebuild swapchain.");
+    }
 }
 
-LRESULT Win32_Window::handleWin32Messages(UINT msg, WPARAM wParam, LPARAM lParam)
+bool Win32_Window::handleWin32Messages(UINT msg, WPARAM wParam, LPARAM lParam)
 {
     vsg::clock::time_point event_time = vsg::clock::now();
 
     // get the current window rect
-    RECT windowRect;
-    GetClientRect(_window, &windowRect);
+    auto getWindowExtents = [](HWND window, int32_t& x, int32_t& y, int32_t& width, int32_t& height) -> bool {
+        RECT windowRect;
+        if (GetClientRect(window, &windowRect) == 0) return false;
 
-    int32_t winx = windowRect.left;
-    int32_t winy = windowRect.top;
-    int32_t winw = windowRect.right - windowRect.left;
-    int32_t winh = windowRect.bottom - windowRect.top;
+        x = windowRect.left;
+        y = windowRect.top;
+        width = windowRect.right - windowRect.left;
+        height = windowRect.bottom - windowRect.top;
+        return true;
+    };
 
     switch (msg)
     {
     case WM_CLOSE:
-        vsg::debug("close window");
         bufferedEvents.emplace_back(vsg::CloseWindowEvent::create(this, event_time));
-        break;
-    case WM_SHOWWINDOW:
-        bufferedEvents.emplace_back(vsg::ExposeWindowEvent::create(this, event_time, winx, winy, winw, winh));
-        break;
+        return true;
+    case WM_SHOWWINDOW: {
+        int32_t winx, winy, winw, winh;
+        if (getWindowExtents(_window, winx, winy, winw, winh))
+        {
+            bufferedEvents.emplace_back(vsg::ExposeWindowEvent::create(this, event_time, winx, winy, winw, winh));
+        }
+        return true;
+    }
     case WM_DESTROY:
+        bufferedEvents.emplace_back(vsg::TerminateEvent::create(event_time));
         _windowMapped = false;
-        break;
+        return true;
     case WM_PAINT:
         ValidateRect(_window, NULL);
-        break;
+        return true;
     case WM_MOUSEMOVE: {
         int32_t mx = GET_X_LPARAM(lParam);
         int32_t my = GET_Y_LPARAM(lParam);
 
         bufferedEvents.emplace_back(vsg::MoveEvent::create(this, event_time, mx, my, getButtonMask(wParam)));
+        return true;
     }
     break;
     case WM_LBUTTONDOWN:
@@ -578,8 +840,8 @@ LRESULT Win32_Window::handleWin32Messages(UINT msg, WPARAM wParam, LPARAM lParam
         int32_t my = GET_Y_LPARAM(lParam);
 
         bufferedEvents.emplace_back(vsg::ButtonPressEvent::create(this, event_time, mx, my, getButtonMask(wParam), getButtonDownEventDetail(msg, HIWORD(wParam))));
-
         //::SetCapture(_window);
+        return true;
     }
     break;
     case WM_LBUTTONUP:
@@ -590,30 +852,37 @@ LRESULT Win32_Window::handleWin32Messages(UINT msg, WPARAM wParam, LPARAM lParam
         int32_t my = GET_Y_LPARAM(lParam);
 
         bufferedEvents.emplace_back(vsg::ButtonReleaseEvent::create(this, event_time, mx, my, getButtonMask(wParam), getButtonUpEventDetail(msg, HIWORD(wParam))));
-
         //::ReleaseCapture(); // should only release once all mouse buttons are released ??
-        break;
+        return true;
     }
     break;
     case WM_MOUSEWHEEL: {
         bufferedEvents.emplace_back(vsg::ScrollWheelEvent::create(this, event_time, GET_WHEEL_DELTA_WPARAM(wParam) < 0 ? vec3(0.0f, -1.0f, 0.0f) : vec3(0.0f, 1.0f, 0.0f)));
-        break;
+        return true;
     }
     case WM_MOVE: {
-        bufferedEvents.emplace_back(vsg::ConfigureWindowEvent::create(this, event_time, winx, winy, winw, winh));
-        break;
-    }
-    case WM_SIZE: {
-        if (wParam == SIZE_MINIMIZED || wParam == SIZE_MAXHIDE || winw == 0 || winh == 0)
+        int32_t winx, winy, winw, winh;
+        if (getWindowExtents(_window, winx, winy, winw, winh))
         {
-            _windowMapped = false;
-        }
-        else
-        {
-            _windowMapped = true;
             bufferedEvents.emplace_back(vsg::ConfigureWindowEvent::create(this, event_time, winx, winy, winw, winh));
         }
-        break;
+        return true;
+    }
+    case WM_SIZE: {
+        int32_t winx, winy, winw, winh;
+        if (getWindowExtents(_window, winx, winy, winw, winh))
+        {
+            if (wParam == SIZE_MINIMIZED || wParam == SIZE_MAXHIDE || winw == 0 || winh == 0)
+            {
+                _windowMapped = false;
+            }
+            else
+            {
+                _windowMapped = true;
+                bufferedEvents.emplace_back(vsg::ConfigureWindowEvent::create(this, event_time, winx, winy, winw, winh));
+            }
+        }
+        return true;
     }
     case WM_EXITSIZEMOVE:
         break;
@@ -626,7 +895,7 @@ LRESULT Win32_Window::handleWin32Messages(UINT msg, WPARAM wParam, LPARAM lParam
             int32_t repeatCount = (lParam & 0xffff);
             bufferedEvents.emplace_back(vsg::KeyPressEvent::create(this, event_time, keySymbol, modifiedKeySymbol, keyModifier, repeatCount));
         }
-        break;
+        return true;
     }
     case WM_KEYUP:
     case WM_SYSKEYUP: {
@@ -636,19 +905,18 @@ LRESULT Win32_Window::handleWin32Messages(UINT msg, WPARAM wParam, LPARAM lParam
         {
             bufferedEvents.emplace_back(vsg::KeyReleaseEvent::create(this, event_time, keySymbol, modifiedKeySymbol, keyModifier, 0));
         }
-
-        break;
+        return true;
     }
     case WM_SETFOCUS: {
         bufferedEvents.emplace_back(vsg::FocusInEvent::create(this, event_time));
-        break;
+        return true;
     }
     case WM_KILLFOCUS: {
         bufferedEvents.emplace_back(vsg::FocusOutEvent::create(this, event_time));
-        break;
+        return true;
     }
     default:
         break;
     }
-    return ::DefWindowProc(_window, msg, wParam, lParam);
+    return false;
 }

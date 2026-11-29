@@ -21,7 +21,7 @@ namespace vsg
     class VSG_DECLSPEC MultisampleState : public Inherit<GraphicsPipelineState, MultisampleState>
     {
     public:
-        MultisampleState(VkSampleCountFlagBits rasterizationSamples = VK_SAMPLE_COUNT_1_BIT);
+        explicit MultisampleState(VkSampleCountFlagBits rasterizationSamples = VK_SAMPLE_COUNT_1_BIT);
         MultisampleState(const MultisampleState& ms);
 
         /// VkPipelineMultisampleStateCreateInfo settings
@@ -38,7 +38,7 @@ namespace vsg
         void apply(Context& context, VkGraphicsPipelineCreateInfo& pipelineInfo) const override;
 
     protected:
-        virtual ~MultisampleState();
+        ~MultisampleState() override;
     };
     VSG_type_name(vsg::MultisampleState);
 

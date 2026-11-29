@@ -13,7 +13,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 </editor-fold> */
 
 #include <vsg/core/Data.h>
-
 #include <vsg/maths/mat4.h>
 #include <vsg/maths/vec2.h>
 #include <vsg/maths/vec3.h>
@@ -31,7 +30,7 @@ namespace vsg
 {
 
     template<typename T>
-    class Array2D : public Data
+    class VSG_TEMPLATE_DECLSPEC Array2D : public Data
     {
     public:
         using value_type = T;
@@ -49,50 +48,71 @@ namespace vsg
             _width(rhs._width),
             _height(rhs._height)
         {
-            if (_width != 0 && _height != 0)
+            _data = _allocate(static_cast<size_t>(_width) * static_cast<size_t>(_height));
+            if (_data)
             {
-                _data = _allocate(_width * _height);
                 auto dest_v = _data;
-                for (auto& v : rhs) *(dest_v++) = v;
+                for (const auto& v : rhs) *(dest_v++) = v;
+                dirty();
             }
-            dirty();
         }
 
-        Array2D(uint32_t width, uint32_t height, Properties in_properties = {}) :
+        Array2D(uint32_t width, uint32_t height, const Properties& in_properties = {}) :
             Data(in_properties, sizeof(value_type)),
-            _data(_allocate(width * height)),
-            _width(width),
-            _height(height) { dirty(); }
-
-        Array2D(uint32_t width, uint32_t height, value_type* data, Properties in_properties = {}) :
-            Data(in_properties, sizeof(value_type)),
-            _data(data),
-            _width(width),
-            _height(height) { dirty(); }
-
-        Array2D(uint32_t width, uint32_t height, const value_type& value, Properties in_properties = {}) :
-            Data(in_properties, sizeof(value_type)),
-            _data(_allocate(width * height)),
+            _data(nullptr),
             _width(width),
             _height(height)
         {
-            for (auto& v : *this) v = value;
+            _data = _allocate(static_cast<size_t>(_width) * static_cast<size_t>(_height));
             dirty();
         }
 
-        Array2D(ref_ptr<Data> data, uint32_t offset, uint32_t stride, uint32_t width, uint32_t height, Properties in_properties = {}) :
+        Array2D(uint32_t width, uint32_t height, value_type* data, const Properties& in_properties = {}, MipmapLayout* mipmapLayout = nullptr) :
+            Data(in_properties, sizeof(value_type)),
+            _data(data),
+            _width(width),
+            _height(height)
+        {
+            setMipmapLayout(mipmapLayout);
+            dirty();
+        }
+
+        Array2D(uint32_t width, uint32_t height, const value_type& value, const Properties& in_properties = {}) :
+            Data(in_properties, sizeof(value_type)),
+            _data(nullptr),
+            _width(width),
+            _height(height)
+        {
+            _data = _allocate(static_cast<size_t>(_width) * static_cast<size_t>(_height));
+            if (_data)
+            {
+                for (auto& v : *this) v = value;
+                dirty();
+            }
+        }
+
+        Array2D(ref_ptr<Data> data, uint32_t offset, uint32_t stride, uint32_t width, uint32_t height, const Properties& in_properties = {}, MipmapLayout* mipmapLayout = nullptr) :
             Data(),
             _data(nullptr),
             _width(0),
             _height(0)
         {
-            assign(data, offset, stride, width, height, in_properties);
+            assign(data, offset, stride, width, height, in_properties, mipmapLayout);
         }
 
         template<typename... Args>
         static ref_ptr<Array2D> create(Args&&... args)
         {
             return ref_ptr<Array2D>(new Array2D(std::forward<Args>(args)...));
+        }
+
+        template<typename... Args>
+        static ref_ptr<Array2D> create_if(bool flag, Args&&... args)
+        {
+            if (flag)
+                return ref_ptr<Array2D>(new Array2D(std::forward<Args>(args)...));
+            else
+                return {};
         }
 
         ref_ptr<Object> clone(const CopyOp& copyop = {}) const override
@@ -127,7 +147,12 @@ namespace vsg
 
             if (input.matchPropertyName("data"))
             {
-                size_t new_size = computeValueCountIncludingMipmaps(w, h, 1, properties.maxNumMipmaps);
+                properties.stride = sizeof(value_type);
+                _width = w;
+                _height = h;
+                _storage = nullptr;
+
+                size_t new_size = computeValueCountIncludingMipmaps();
 
                 if (_data) // if data exists already may be able to reuse it
                 {
@@ -141,11 +166,6 @@ namespace vsg
                 {
                     _data = _allocate(new_size);
                 }
-
-                properties.stride = sizeof(value_type);
-                _width = w;
-                _height = h;
-                _storage = nullptr;
 
                 if (_data) input.read(new_size, _data);
 
@@ -173,7 +193,7 @@ namespace vsg
             output.writeEndOfLine();
         }
 
-        size_t size() const { return (properties.maxNumMipmaps <= 1) ? static_cast<size_t>(_width * _height) : computeValueCountIncludingMipmaps(_width, _height, 1, properties.maxNumMipmaps); }
+        size_t size() const { return (properties.mipLevels <= 1) ? (static_cast<size_t>(_width) * static_cast<size_t>(_height)) : computeValueCountIncludingMipmaps(); }
 
         bool available() const { return _data != nullptr; }
         bool empty() const { return _data == nullptr; }
@@ -194,15 +214,16 @@ namespace vsg
 
             clear();
 
-            properties = rhs.properties;
+            _copy(rhs);
+
             _width = rhs._width;
             _height = rhs._height;
 
-            if (_width != 0 && _height != 0)
+            _data = _allocate(static_cast<size_t>(_width) * static_cast<size_t>(_height));
+            if (_data)
             {
-                _data = _allocate(_width * _height);
                 auto dest_v = _data;
-                for (auto& v : rhs) *(dest_v++) = v;
+                for (const auto& v : rhs) *(dest_v++) = v;
             }
 
             dirty();
@@ -210,7 +231,7 @@ namespace vsg
             return *this;
         }
 
-        void assign(uint32_t width, uint32_t height, value_type* data, Properties in_properties = {})
+        void assign(uint32_t width, uint32_t height, value_type* data, const Properties& in_properties = {}, MipmapLayout* mipmapLayout = nullptr)
         {
             _delete();
 
@@ -221,10 +242,12 @@ namespace vsg
             _data = data;
             _storage = nullptr;
 
+            setMipmapLayout(mipmapLayout);
+
             dirty();
         }
 
-        void assign(ref_ptr<Data> storage, uint32_t offset, uint32_t stride, uint32_t width, uint32_t height, Properties in_properties = {})
+        void assign(ref_ptr<Data> storage, uint32_t offset, uint32_t stride, uint32_t width, uint32_t height, const Properties& in_properties = {}, MipmapLayout* mipmapLayout = nullptr)
         {
             _delete();
 
@@ -243,6 +266,8 @@ namespace vsg
                 _width = 0;
                 _height = 0;
             }
+
+            setMipmapLayout(mipmapLayout);
 
             dirty();
         }
@@ -285,10 +310,10 @@ namespace vsg
         value_type* data() { return _data; }
         const value_type* data() const { return _data; }
 
-        inline value_type* data(size_t i) { return reinterpret_cast<value_type*>(reinterpret_cast<uint8_t*>(_data) + i * properties.stride); }
-        inline const value_type* data(size_t i) const { return reinterpret_cast<const value_type*>(reinterpret_cast<const uint8_t*>(_data) + i * properties.stride); }
+        inline value_type* data(size_t i) { return reinterpret_cast<value_type*>(reinterpret_cast<uint8_t*>(_data) + i * static_cast<size_t>(properties.stride)); }
+        inline const value_type* data(size_t i) const { return reinterpret_cast<const value_type*>(reinterpret_cast<const uint8_t*>(_data) + i * static_cast<size_t>(properties.stride)); }
 
-        size_t index(uint32_t i, uint32_t j) const noexcept { return static_cast<size_t>(j) * _width + i; }
+        size_t index(uint32_t i, uint32_t j) const noexcept { return static_cast<size_t>(j) * static_cast<size_t>(_width) + static_cast<size_t>(i); }
 
         value_type& operator[](size_t i) { return *data(i); }
         const value_type& operator[](size_t i) const { return *data(i); }
@@ -315,7 +340,7 @@ namespace vsg
         const_iterator end() const { return const_iterator{data(_width * _height), properties.stride}; }
 
     protected:
-        virtual ~Array2D()
+        ~Array2D() override
         {
             _delete();
         }
@@ -343,6 +368,8 @@ namespace vsg
                 else if (properties.allocatorType != 0)
                     vsg::deallocate(_data);
             }
+
+            _clear();
         }
 
     private:

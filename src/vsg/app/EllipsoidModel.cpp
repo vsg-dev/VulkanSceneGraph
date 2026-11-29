@@ -11,7 +11,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 </editor-fold> */
 
 #include <vsg/app/EllipsoidModel.h>
-#include <vsg/io/Options.h>
 #include <vsg/maths/transform.h>
 
 using namespace vsg;
@@ -95,7 +94,7 @@ dvec3 EllipsoidModel::convertECEFToLatLongAltitude(const dvec3& ecef) const
                 latitude = PI_2;
                 height = -_radiusPolar;
             }
-            return dvec3(latitude, longitude, height);
+            return dvec3(degrees(latitude), degrees(longitude), height);
         }
     }
 

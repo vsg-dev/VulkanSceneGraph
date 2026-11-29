@@ -18,7 +18,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include <vsg/io/FileSystem.h>
 #include <vsg/io/Options.h>
 #include <vsg/nodes/PagedLOD.h>
-#include <vsg/threading/ActivityStatus.h>
+#include <vsg/threading/DeleteQueue.h>
 #include <vsg/utils/Instrumentation.h>
 
 #include <condition_variable>
@@ -48,6 +48,47 @@ namespace vsg
         std::vector<const PagedLOD*> newHighresRequired;
     };
 
+    struct PagedLODContainer : public Inherit<Object, PagedLODContainer>
+    {
+        explicit PagedLODContainer(uint32_t maxNumPagedLOD = 10000);
+
+        struct List
+        {
+            uint32_t head = 0;
+            uint32_t tail = 0;
+            uint32_t count = 0;
+            std::string name;
+        };
+
+        struct Element
+        {
+            uint32_t previous = 0;
+            uint32_t next = 0;
+            ref_ptr<PagedLOD> plod;
+            List* list = nullptr;
+        };
+
+        using Elements = std::vector<Element>;
+
+        Elements elements;
+        List availableList;
+        List inactiveList;
+        List activeList;
+
+        void resize(uint32_t new_size);
+        void resize();
+        void inactive(const PagedLOD* plod);
+        void active(const PagedLOD* plod);
+        void remove(PagedLOD* plod);
+
+        void _move(const PagedLOD* plod, List* targetList);
+
+        bool check();
+        bool check(const List& list);
+
+        void print(std::ostream& out);
+    };
+
     /// Thread safe queue for tracking PagedLOD that needs to be loaded, compiled or merged by the DatabasePager
     class VSG_DECLSPEC DatabaseQueue : public Inherit<Object, DatabaseQueue>
     {
@@ -63,12 +104,15 @@ namespace vsg
 
         void add(ref_ptr<PagedLOD> plod, const CompileResult& cr);
 
-        ref_ptr<PagedLOD> take_when_available();
+        /// prune entries older than specified frameCount
+        uint32_t prune(uint64_t frameCount);
+
+        ref_ptr<PagedLOD> take_when_available(uint64_t frameCount);
 
         Nodes take_all(CompileResult& result);
 
     protected:
-        virtual ~DatabaseQueue();
+        ~DatabaseQueue() override;
 
         std::mutex _mutex;
         std::condition_variable _cv;
@@ -79,7 +123,7 @@ namespace vsg
     VSG_type_name(vsg::DatabaseQueue);
 
     /// Multi-threaded database pager for reading, compiling loaded PagedLOD subgraphs and updating the scene graph
-    /// with newly loaded subgraphs and pruning expired PageLOD subgraphs
+    /// with newly loaded subgraphs and pruning expired PagedLOD subgraphs
     class VSG_DECLSPEC DatabasePager : public Inherit<Object, DatabasePager>
     {
     public:
@@ -88,21 +132,24 @@ namespace vsg
         DatabasePager(const DatabasePager&) = delete;
         DatabasePager& operator=(const DatabasePager& rhs) = delete;
 
-        virtual void start();
+        virtual void start(uint32_t numReadThreads = 4);
 
         virtual void request(ref_ptr<PagedLOD> plod);
 
-        virtual void updateSceneGraph(FrameStamp* frameStamp, CompileResult& cr);
+        virtual void updateSceneGraph(ref_ptr<FrameStamp> frameStamp, CompileResult& cr);
 
         ref_ptr<CompileManager> compileManager;
 
         std::atomic_uint numActiveRequests{0};
-        std::atomic_uint64_t frameCount;
+        std::atomic_uint64_t frameCount{0};
 
         ref_ptr<CulledPagedLODs> culledPagedLODs;
 
         /// for systems with smaller GPU memory limits you may need to reduce the targetMaxNumPagedLODWithHighResSubgraphs to keep memory usage within available limits.
         uint32_t targetMaxNumPagedLODWithHighResSubgraphs = 1500;
+
+        /// number of frames before a PagedLOD with a failed load/compile is attempted to be loaded/compiled again.
+        uint64_t delayBeforeNextLoadAttempt = 60;
 
         std::mutex pendingPagedLODMutex;
 
@@ -114,17 +161,19 @@ namespace vsg
         /// assign Instrumentation to all CompileTraversal and their associated Context
         void assignInstrumentation(ref_ptr<Instrumentation> in_instrumentation);
 
+        /// read and delete threads created by start()
+        std::list<std::thread> threads;
+
+        ref_ptr<ActivityStatus> status;
+        ref_ptr<DeleteQueue> deleteQueue;
+
     protected:
-        virtual ~DatabasePager();
+        ~DatabasePager() override;
 
         void requestDiscarded(PagedLOD* plod);
 
-        ref_ptr<ActivityStatus> _status;
-
         ref_ptr<DatabaseQueue> _requestQueue;
         ref_ptr<DatabaseQueue> _toMergeQueue;
-
-        std::list<std::thread> _readThreads;
     };
     VSG_type_name(vsg::DatabasePager);
 

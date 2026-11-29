@@ -24,6 +24,9 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 namespace vsg
 {
 
+    // forward declaer MipmapLayout
+    class MipmapLayout;
+
     /// ModifiedCount provides a count value to keep track of modifications to data.
     struct ModifiedCount
     {
@@ -104,6 +107,8 @@ namespace vsg
         value_type* operator->() { return reinterpret_cast<value_type*>(ptr); }
     };
 
+    class MipmapLayout;
+
     /// Data base class for abstracting data such as values, vertices, images etc.
     /// Main subclasses are vsg::Value, vsg::Array, vsg::Array2D and vsg::Array3D.
     class VSG_DECLSPEC Data : public Object
@@ -121,7 +126,7 @@ namespace vsg
 
             VkFormat format = VK_FORMAT_UNDEFINED;
             uint32_t stride = 0;
-            uint8_t maxNumMipmaps = 0;
+            uint8_t mipLevels = 0;
             uint8_t blockWidth = 1;
             uint8_t blockHeight = 1;
             uint8_t blockDepth = 1;
@@ -139,10 +144,10 @@ namespace vsg
         Data(const Data& data, const CopyOp& copyop = {}) :
             Object(data, copyop), properties(data.properties) {}
 
-        explicit Data(Properties layout) :
+        explicit Data(const Properties& layout) :
             properties(layout) {}
 
-        Data(Properties layout, uint32_t min_stride) :
+        Data(const Properties& layout, uint32_t min_stride) :
             properties(layout)
         {
             if (properties.stride < min_stride) properties.stride = min_stride;
@@ -185,13 +190,17 @@ namespace vsg
         virtual uint32_t height() const = 0;
         virtual uint32_t depth() const = 0;
 
+        /// return the number of faces - uses properties.imageViewType and depth() value.
+        std::pair<uint32_t, uint32_t> faceDepthAndCount() const;
+
+        /// return the {width, height, depth, layers} pixel extents of an image accounting for blockWidth and any mipmapData assigned to image.
+        std::tuple<uint32_t, uint32_t, uint32_t, uint32_t> pixelExtents() const;
+
         bool contiguous() const { return valueSize() == properties.stride; }
 
         uint32_t stride() const { return properties.stride ? properties.stride : static_cast<uint32_t>(valueSize()); }
 
-        using MipmapOffsets = std::vector<size_t>;
-        MipmapOffsets computeMipmapOffsets() const;
-        static size_t computeValueCountIncludingMipmaps(size_t w, size_t h, size_t d, uint32_t maxNumMipmaps);
+        size_t computeValueCountIncludingMipmaps() const;
 
         /// increment the ModifiedCount to signify the data has been modified
         void dirty() { ++_modifiedCount; }
@@ -211,30 +220,19 @@ namespace vsg
         /// return true if Data's ModifiedCount is different from the specified ModifiedCount
         bool differentModifiedCount(const ModifiedCount& mc) const { return _modifiedCount != mc; }
 
+        /// set the MipmapLayout, only required when the data contains mipmaps that use block compressed formats and the pixels size doesn't fit exactly to the block size.
+        void setMipmapLayout(MipmapLayout* mipmapData);
+
+        /// get the MipmapLayout if assigned.
+        const MipmapLayout* getMipmapLayout() const;
+
     protected:
-        virtual ~Data() {}
+        ~Data() override {}
+
+        void _copy(const Data& rhs);
+        void _clear();
 
         ModifiedCount _modifiedCount;
-
-#if 1
-    public:
-        /// deprecated: provided for backwards compatibility, use Properties instead.
-        using Layout = Properties;
-
-        /// deprecated: use data->properties = properties instead.
-        void setLayout(Layout layout)
-        {
-            VkFormat previous_format = properties.format; // temporary hack to keep applications that call setFormat(..) before setLayout(..) working
-            uint32_t previous_stride = properties.stride;
-            properties = layout;
-            if (properties.format == 0 && previous_format != 0) properties.format = previous_format; // temporary hack to keep existing applications working
-            if (properties.stride == 0 && previous_stride != 0) properties.stride = previous_stride; // make sure the layout has a valid stride.
-        }
-        /// deprecated: use data->properties
-        Layout& getLayout() { return properties; }
-        /// deprecated: use data->properties
-        Layout getLayout() const { return properties; }
-#endif
     };
     VSG_type_name(vsg::Data);
 

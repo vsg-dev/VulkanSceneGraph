@@ -74,7 +74,7 @@ namespace vsg
         void record(CommandBuffer& commandBuffer) const override;
 
     protected:
-        virtual ~BindDescriptorSets() {}
+        ~BindDescriptorSets() override {}
 
         struct VulkanData
         {
@@ -151,12 +151,12 @@ namespace vsg
         void record(CommandBuffer& commandBuffer) const override;
 
     protected:
-        virtual ~BindDescriptorSet() {}
+        ~BindDescriptorSet() override {}
 
         struct VulkanData
         {
             VkPipelineLayout _vkPipelineLayout = 0;
-            VkDescriptorSet _vkDescriptorSet;
+            VkDescriptorSet _vkDescriptorSet = VK_NULL_HANDLE;
         };
 
         vk_buffer<VulkanData> _vulkanData;

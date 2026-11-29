@@ -34,6 +34,17 @@ namespace vsg
         VkDeviceSize minimumBufferSize = 16 * 1024 * 1024;
         VkDeviceSize minimumDeviceMemorySize = 16 * 1024 * 1024;
 
+        /// Ratio of available device memory that can be allocated.
+        /// Ratios less than 1.0 require VK_EXT_memory_budget extension to be supported.
+        /// Ratio of 1.0 (or greater) will switch off checks for available memory and keep allocating till Vulkan memory allocations fail.
+        double allocatedMemoryLimit = 1.0;
+
+        /// throw vsg::Exception when reserveMemory() fails to allocated memory on device.
+        bool throwOutOfDeviceMemoryException = true;
+
+        /// hint whether the compile traversal should call MemoryBufferPools::reserve(requirements);
+        bool compileTraversalUseReserve = true;
+
         VkDeviceSize computeMemoryTotalAvailable() const;
         VkDeviceSize computeMemoryTotalReserved() const;
         VkDeviceSize computeBufferTotalAvailable() const;
@@ -43,6 +54,16 @@ namespace vsg
 
         using DeviceMemoryOffset = std::pair<ref_ptr<DeviceMemory>, VkDeviceSize>;
         DeviceMemoryOffset reserveMemory(VkMemoryRequirements memRequirements, VkMemoryPropertyFlags memoryProperties, void* pNextAllocInfo = nullptr);
+
+        VkResult reserve(const BufferInfoList& bufferInfoList, VkDeviceSize alignment, VkBufferUsageFlags bufferUsageFlags, VkSharingMode sharingMode, VkMemoryPropertyFlags memoryProperties);
+        VkResult reserve(ResourceRequirements& requirements);
+
+        /// Release wholly unused Buffer and DeviceMemory pool entries, returning their memory to the driver.
+        /// Pools normally retain freed capacity for reuse, so call this on application memory pressure rather than routinely.
+        /// Returns the number of bytes of device memory released.
+        VkDeviceSize releaseUnusedPools();
+
+        void report(LogOutput& out) const;
 
     protected:
         mutable std::mutex _mutex;
@@ -54,5 +75,6 @@ namespace vsg
         using BufferPools = std::vector<ref_ptr<Buffer>>;
         BufferPools bufferPools;
     };
+    VSG_type_name(vsg::MemoryBufferPools);
 
 } // namespace vsg

@@ -14,6 +14,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 #include <vsg/core/ScratchMemory.h>
 #include <vsg/state/PipelineLayout.h>
+#include <vsg/ui/FrameStamp.h>
 #include <vsg/vk/CommandPool.h>
 
 namespace vsg
@@ -21,6 +22,9 @@ namespace vsg
 
     // forward declare
     class ViewDependentState;
+    class GPUStatsCollection;
+    class InstanceNode;
+    class State;
 
     /// CommandBuffer encapsulates VkCommandBuffer
     class VSG_DECLSPEC CommandBuffer : public Inherit<Object, CommandBuffer>
@@ -37,11 +41,15 @@ namespace vsg
         Mask traversalMask = MASK_ALL;
         Mask overrideMask = MASK_OFF;
         ViewDependentState* viewDependentState = nullptr;
+        State* state = nullptr;
+        const InstanceNode* instanceNode = nullptr;
+        ref_ptr<FrameStamp> frameStamp;
+        ref_ptr<GPUStatsCollection> gpuStats;
 
         VkCommandBufferLevel level() const { return _level; }
 
-        /// reset the CommandBuffer for the new frame.
-        void reset();
+        /// reset the CommandBuffer
+        void reset(VkCommandBufferResetFlags flags = 0);
 
         Device* getDevice() { return _device; }
         const Device* getDevice() const { return _device; }
@@ -49,14 +57,7 @@ namespace vsg
         CommandPool* getCommandPool() { return _commandPool; }
         const CommandPool* getCommandPool() const { return _commandPool; }
 
-        void setCurrentPipelineLayout(const PipelineLayout* pipelineLayout)
-        {
-            _currentPipelineLayout = pipelineLayout->vk(deviceID);
-            if (pipelineLayout->pushConstantRanges.empty())
-                _currentPushConstantStageFlags = 0;
-            else
-                _currentPushConstantStageFlags = pipelineLayout->pushConstantRanges.front().stageFlags;
-        }
+        void setCurrentPipelineLayout(const PipelineLayout* pipelineLayout);
 
         VkPipelineLayout getCurrentPipelineLayout() const { return _currentPipelineLayout; }
         VkShaderStageFlags getCurrentPushConstantStageFlags() const { return _currentPushConstantStageFlags; }
@@ -67,7 +68,7 @@ namespace vsg
         friend CommandPool;
         CommandBuffer(CommandPool* commandPool, VkCommandBuffer commandBuffer, VkCommandBufferLevel level);
 
-        virtual ~CommandBuffer();
+        ~CommandBuffer() override;
 
         VkCommandBuffer _commandBuffer;
         VkCommandBufferLevel _level;
@@ -95,7 +96,7 @@ namespace vsg
         CommandBuffers buffers() const;
 
     protected:
-        virtual ~RecordedCommandBuffers();
+        ~RecordedCommandBuffers() override;
         mutable std::mutex _mutex;
         std::map<int, ref_ptr<RecordedCommandBuffers>> _orderedCommandBuffers;
         CommandBuffers _commandBuffers;

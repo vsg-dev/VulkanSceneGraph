@@ -10,7 +10,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 </editor-fold> */
 
-#include <vsg/io/Options.h>
 #include <vsg/meshshaders/DrawMeshTasksIndirectCount.h>
 #include <vsg/vk/CommandBuffer.h>
 
@@ -84,7 +83,7 @@ void DrawMeshTasksIndirectCount::compile(Context& context)
 
 void DrawMeshTasksIndirectCount::record(vsg::CommandBuffer& commandBuffer) const
 {
-    Device* device = commandBuffer.getDevice();
-    auto extensions = device->getExtensions();
+    const auto device = commandBuffer.getDevice();
+    const auto extensions = device->getExtensions();
     extensions->vkCmdDrawMeshTasksIndirectCountEXT(commandBuffer, drawParameters->buffer->vk(commandBuffer.deviceID), drawParameters->offset, drawCount->buffer->vk(commandBuffer.deviceID), drawCount->offset, maxDrawCount, stride);
 }

@@ -13,7 +13,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include <vsg/commands/CopyAndReleaseBuffer.h>
 #include <vsg/core/compare.h>
 #include <vsg/io/Logger.h>
-#include <vsg/io/Options.h>
 #include <vsg/state/BufferInfo.h>
 #include <vsg/vk/Context.h>
 
@@ -62,10 +61,10 @@ int BufferInfo::compare(const Object& rhs_object) const
 
     if (data != rhs.data && data && rhs.data)
     {
-        if (data->properties.dataVariance != STATIC_DATA || rhs.data->properties.dataVariance != STATIC_DATA)
+        if (data->dynamic() || rhs.data->dynamic())
         {
             if (data < rhs.data) return -1;
-            if (data > rhs.data) return 1;
+            return 1; // from checks above it must be that data > rhs.data
         }
     }
 
@@ -79,11 +78,39 @@ int BufferInfo::compare(const Object& rhs_object) const
     return compare_value(range, rhs.range);
 }
 
+void BufferInfo::take(BufferInfo& src)
+{
+    if (&src == this) return;
+
+    if (buffer && !parent)
+    {
+        bool identical = (buffer == src.buffer && offset == src.offset && range == src.range);
+
+        if (!identical)
+        {
+            // release entry into buffer.
+            buffer->release(offset, range);
+        }
+    }
+
+    // copy settings across
+    parent = src.parent;
+    buffer = src.buffer;
+    offset = src.offset;
+    range = src.range;
+
+    // reset the src BufferInfo
+    src.parent.reset();
+    src.buffer.reset();
+    src.offset = 0;
+    src.range = 0;
+}
+
 void BufferInfo::release()
 {
     if (parent)
     {
-        parent = {};
+        parent.reset();
     }
     else if (buffer)
     {
@@ -107,19 +134,32 @@ void BufferInfo::copyDataToBuffer()
 
 void BufferInfo::copyDataToBuffer(uint32_t deviceID)
 {
-    if (!buffer) return;
+    if (!buffer || !data) return;
 
     DeviceMemory* dm = buffer->getDeviceMemory(deviceID);
     if (dm)
     {
         if ((dm->getMemoryPropertyFlags() & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) == 0)
         {
-            warn("BufferInfo::copyDataToBuffer() cannot copy data. DeviceMemory does not support direct memory mapping.");
+            if (auto transferTask = dm->getDevice()->transferTask.ref_ptr())
+            {
+                // if data->dirty() hasn't been called since the last copy, assume it should have been done in call dirty on the data to ensure TransferTask copies the data.
+                if (!data->differentModifiedCount(copiedModifiedCounts[deviceID]))
+                {
+                    data->dirty();
+                }
 
-            // you can use dynamic data updates provided by vsg::TransferTask or alternatively, you can implement the following steps:
-            // 1. allocate staging buffer
-            // 2. copy to staging buffer
-            // 3. transfer from staging buffer to device local buffer - use CopyAndReleaseBuffer
+                transferTask->assign(BufferInfoList{ref_ptr<BufferInfo>(this)});
+            }
+            else
+            {
+                warn("BufferInfo::copyDataToBuffer() cannot copy data. DeviceMemory does not support direct memory mapping.");
+
+                // you can use dynamic data updates provided by vsg::TransferTask or alternatively, you can implement the following steps:
+                // 1. allocate staging buffer
+                // 2. copy to staging buffer
+                // 3. transfer from staging buffer to device local buffer - use CopyAndReleaseBuffer
+            }
             return;
         }
 
@@ -167,148 +207,18 @@ ref_ptr<BufferInfo> vsg::copyDataToStagingBuffer(Context& context, const Data* d
     return stagingBufferInfo;
 }
 
+VkDeviceSize BufferInfo::computeDataSize() const
+{
+    return data ? data->dataSize() : 0;
+}
+
 /////////////////////////////////////////////////////////////////////////////////////////
 //
 // vsg::createBufferAndTransferData
 //
 bool vsg::createBufferAndTransferData(Context& context, const BufferInfoList& bufferInfoList, VkBufferUsageFlags usage, VkSharingMode sharingMode)
 {
-    debug("vsg::createBufferAndTransferData(.., )");
-
-    if (bufferInfoList.empty()) return false;
-
-    auto deviceID = context.deviceID;
-
-    ref_ptr<BufferInfo> deviceBufferInfo;
-    size_t numBuffersRequired = 0;
-    bool containsMultipleParents = false;
-    for (auto& bufferInfo : bufferInfoList)
-    {
-        if (bufferInfo->data)
-        {
-            if (bufferInfo->data->getModifiedCount(bufferInfo->copiedModifiedCounts[deviceID]))
-            {
-                ++numBuffersRequired;
-            }
-        }
-
-        if (bufferInfo->parent)
-        {
-            if (deviceBufferInfo && bufferInfo->parent != deviceBufferInfo) containsMultipleParents = true;
-            deviceBufferInfo = bufferInfo->parent;
-        }
-    }
-
-    if (numBuffersRequired == 0)
-    {
-        debug("\nvsg::createBufferAndTransferData(...) already all compiled. deviceID = ", deviceID);
-        return false;
-    }
-
-    if (containsMultipleParents)
-    {
-        warn("vsg::createBufferAndTransferData(...) does not support multiple parent BufferInfo.");
-        return false;
-    }
-
-    Device* device = context.device;
-
-    VkDeviceSize alignment = 4;
-    if (usage == VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT)
-        alignment = device->getPhysicalDevice()->getProperties().limits.minUniformBufferOffsetAlignment;
-    else if (usage == VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)
-        alignment = device->getPhysicalDevice()->getProperties().limits.minStorageBufferOffsetAlignment;
-
-    VkDeviceSize totalSize = 0;
-    VkDeviceSize offset = 0;
-    for (auto& bufferInfo : bufferInfoList)
-    {
-        if (bufferInfo->data)
-        {
-            bufferInfo->offset = offset;
-            bufferInfo->range = bufferInfo->data->dataSize();
-            VkDeviceSize endOfEntry = offset + bufferInfo->range;
-            offset = (alignment == 1 || (endOfEntry % alignment) == 0) ? endOfEntry : ((endOfEntry / alignment) + 1) * alignment;
-            //info("  BufferInfo.data = ", bufferInfo->data, ", dynamic = ", bufferInfo->data->getLayout().dynamic);
-        }
-    }
-
-    totalSize = offset;
-    if (totalSize == 0) return false;
-
-    if (deviceBufferInfo && deviceBufferInfo->buffer)
-    {
-        if (totalSize != deviceBufferInfo->range)
-        {
-            warn("Existing deviceBufferInfo, ", deviceBufferInfo, ", deviceBufferInfo->range  = ", deviceBufferInfo->range, ", ", totalSize, " NOT compatible");
-            return false;
-        }
-        else
-        {
-            debug("Existing deviceBufferInfo, ", deviceBufferInfo, ", deviceBufferInfo->range  = ", deviceBufferInfo->range, ", ", totalSize, " with compatible size");
-
-            // make sure the VkBuffer is created
-            deviceBufferInfo->buffer->compile(context);
-
-            if (!deviceBufferInfo->buffer->getDeviceMemory(deviceID))
-            {
-                VkMemoryRequirements memRequirements;
-                vkGetBufferMemoryRequirements(*device, deviceBufferInfo->buffer->vk(device->deviceID), &memRequirements);
-
-                auto deviceMemoryOffset = context.deviceMemoryBufferPools->reserveMemory(memRequirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-                deviceBufferInfo->buffer->bind(deviceMemoryOffset.first, deviceMemoryOffset.second);
-            }
-        }
-    }
-
-    if (!deviceBufferInfo)
-    {
-        VkBufferUsageFlags bufferUsageFlags = VK_BUFFER_USAGE_TRANSFER_DST_BIT | usage;
-        deviceBufferInfo = context.deviceMemoryBufferPools->reserveBuffer(totalSize, alignment, bufferUsageFlags, sharingMode, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    }
-
-    debug("deviceBufferInfo->buffer ", deviceBufferInfo->buffer.get(), ", ", deviceBufferInfo->offset, ", ", deviceBufferInfo->range, ")");
-
-    // assign the buffer to the bufferData entries and shift the offsets to offset within the buffer
-    for (auto& bufferInfo : bufferInfoList)
-    {
-        bufferInfo->buffer = deviceBufferInfo->buffer;
-        bufferInfo->offset += deviceBufferInfo->offset;
-    }
-
-    auto stagingBufferInfo = context.stagingMemoryBufferPools->reserveBuffer(totalSize, alignment, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, sharingMode, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-
-    debug("stagingBufferInfo->buffer ", stagingBufferInfo->buffer.get(), ", ", stagingBufferInfo->offset, ", ", stagingBufferInfo->range, ")");
-
-    ref_ptr<Buffer> stagingBuffer(stagingBufferInfo->buffer);
-    ref_ptr<DeviceMemory> stagingMemory(stagingBuffer->getDeviceMemory(context.deviceID));
-
-    if (!stagingMemory)
-    {
-        return false;
-    }
-
-    void* buffer_data;
-    stagingMemory->map(stagingBuffer->getMemoryOffset(context.deviceID) + stagingBufferInfo->offset, stagingBufferInfo->range, 0, &buffer_data);
-    char* ptr = reinterpret_cast<char*>(buffer_data);
-
-    debug("    buffer_data ", buffer_data, ", stagingBufferInfo->offset=", stagingBufferInfo->offset, ", ", totalSize);
-
-    for (auto& bufferInfo : bufferInfoList)
-    {
-        const Data* data = bufferInfo->data;
-        if (data)
-        {
-            std::memcpy(ptr + bufferInfo->offset - deviceBufferInfo->offset, data->dataPointer(), data->dataSize());
-        }
-        bufferInfo->parent = deviceBufferInfo;
-    }
-
-    stagingMemory->unmap();
-
-    context.copy(stagingBufferInfo, deviceBufferInfo);
-
-    return true;
+    return context.createBufferAndTransferData(bufferInfoList, usage, sharingMode);
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////
@@ -327,6 +237,8 @@ BufferInfoList vsg::createHostVisibleBuffer(Device* device, const DataList& data
     else if (usage == VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)
         alignment = device->getPhysicalDevice()->getProperties().limits.minStorageBufferOffsetAlignment;
 
+    debug("vsg::createHostVisibleBuffer(Device* device, const DataList& dataList, VkBufferUsageFlags usage, VkSharingMode sharingMode) usage = ", usage, ", alignment = ", alignment);
+
     VkDeviceSize totalSize = 0;
     VkDeviceSize offset = 0;
     bufferInfoList.reserve(dataList.size());
@@ -341,7 +253,7 @@ BufferInfoList vsg::createHostVisibleBuffer(Device* device, const DataList& data
 
     ref_ptr<Buffer> buffer = vsg::createBufferAndMemory(device, totalSize, usage, sharingMode, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 
-    for (auto& bufferData : bufferInfoList)
+    for (const auto& bufferData : bufferInfoList)
     {
         bufferData->buffer = buffer;
     }
@@ -365,7 +277,7 @@ void vsg::assignVulkanArrayData(uint32_t deviceID, const BufferInfoList& arrays,
 
     for (size_t i = 0; i < arrays.size(); ++i)
     {
-        auto& bufferInfo = arrays[i];
+        const auto& bufferInfo = arrays[i];
         if (bufferInfo->buffer)
         {
             vkd.vkBuffers[i] = bufferInfo->buffer->vk(deviceID);

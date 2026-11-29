@@ -11,7 +11,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 </editor-fold> */
 
 #include <vsg/commands/ExecuteCommands.h>
-#include <vsg/io/Options.h>
 
 using namespace vsg;
 
@@ -72,7 +71,7 @@ void ExecuteCommands::record(CommandBuffer& commandBuffer) const
 
     std::scoped_lock lock(_mutex);
     std::vector<VkCommandBuffer> vk_commandBuffers;
-    for (auto& entry : _commandGraphsAndBuffers)
+    for (const auto& entry : _commandGraphsAndBuffers)
     {
         if (entry.cb) vk_commandBuffers.push_back(*entry.cb);
     }

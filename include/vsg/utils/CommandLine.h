@@ -46,9 +46,13 @@ namespace vsg
         CommandLine(int* argc, char** argv);
 
         int& argc() { return *_argc; }
+        const int& argc() const { return *_argc; }
+
         char** argv() { return _argv; }
+        const char* const* argv() const { return _argv; }
 
         char* operator[](int i) { return _argv[i]; }
+        const char* operator[](int i) const { return _argv[i]; }
 
         template<typename T>
         bool read(int& i, T& v)
@@ -136,7 +140,7 @@ namespace vsg
                     }
                     else
                     {
-                        std::string parameters = ((match + " ") + ... + type_name(args));
+                        std::string parameters = (match + ... + space_type_name(args));
                         std::string errorMessage = std::string("Failed to match command line required parameters for ") + parameters;
                         _errorMessages.push_back(errorMessage);
                     }
@@ -151,7 +155,7 @@ namespace vsg
         bool read(std::initializer_list<std::string> matches, Args&... args)
         {
             bool result = false;
-            for (auto str : matches) result = read(str, args...) | result;
+            for (auto str : matches) result = read(str, args...) || result;
             return result;
         }
 
@@ -194,6 +198,7 @@ namespace vsg
             return false;
         }
 
+        /// deprecated: provided for backwards compatibility, use vsg::Options::readOptions(arguments)
         bool read(Options* options);
 
         using Messages = std::vector<std::string>;
@@ -205,7 +210,7 @@ namespace vsg
         int writeErrorMessages(std::ostream& out) const
         {
             if (_errorMessages.empty()) return 1;
-            for (auto message : _errorMessages) out << message << std::endl;
+            for (const auto& message : _errorMessages) out << message << std::endl;
             return 0;
         }
 
@@ -265,6 +270,16 @@ namespace vsg
             }
         }
         return false;
+    }
+
+    inline std::ostream& operator<<(std::ostream& output, const CommandLine& arguments)
+    {
+        for (int i = 0; i < arguments.argc(); ++i)
+        {
+            if (i > 0) output << ' ';
+            output << arguments[i];
+        }
+        return output;
     }
 
 } // namespace vsg

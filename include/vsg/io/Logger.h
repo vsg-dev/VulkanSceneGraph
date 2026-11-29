@@ -46,6 +46,9 @@ namespace vsg
         /// Logger singleton, defaults to using vsg::StdLogger
         static ref_ptr<Logger>& instance();
 
+        /// redirect std::cout and std::cerr output to vsg::Logger at level LOGGER_INFO and LOGGER_ERROR respectively.
+        virtual void redirect_std();
+
         virtual void flush() {}
 
         inline void debug(char* message) { debug(std::string_view(message)); }
@@ -133,7 +136,7 @@ namespace vsg
 
         void error(const std::string_view& str)
         {
-            if (level > LOGGER_DEBUG) return;
+            if (level > LOGGER_ERROR) return;
 
             std::scoped_lock<std::mutex> lock(_mutex);
             error_implementation(str);
@@ -159,7 +162,7 @@ namespace vsg
 
         void fatal(const std::string_view& str)
         {
-            if (level > LOGGER_DEBUG) return;
+            if (level > LOGGER_FATAL) return;
 
             std::scoped_lock<std::mutex> lock(_mutex);
             fatal_implementation(str);
@@ -168,7 +171,7 @@ namespace vsg
         template<typename... Args>
         void fatal(Args&&... args)
         {
-            if (level > LOGGER_ERROR) return;
+            if (level > LOGGER_FATAL) return;
 
             std::scoped_lock<std::mutex> lock(_mutex);
             _stream.str({});
@@ -229,10 +232,15 @@ namespace vsg
         void log_stream(Level msg_level, PrintToStreamFunction print);
 
     protected:
-        virtual ~Logger();
+        ~Logger() override;
 
         std::mutex _mutex;
         std::ostringstream _stream;
+
+        std::unique_ptr<std::streambuf> _override_cout;
+        std::unique_ptr<std::streambuf> _override_cerr;
+        std::streambuf* _original_cout = nullptr;
+        std::streambuf* _original_cerr = nullptr;
 
         virtual void debug_implementation(const std::string_view& message) = 0;
         virtual void info_implementation(const std::string_view& message) = 0;
@@ -365,7 +373,7 @@ namespace vsg
         void flush() override;
 
     protected:
-        void print_id(std::ostream& out, std::thread::id id);
+        void print_id(FILE* out, std::thread::id id);
 
         void debug_implementation(const std::string_view& message) override;
         void info_implementation(const std::string_view& message) override;
@@ -393,5 +401,53 @@ namespace vsg
         void fatal_implementation(const std::string_view&) override;
     };
     VSG_type_name(vsg::NullLogger);
+
+    /// Helper class for recording a set of indented log output
+    struct LogOutput
+    {
+        ref_ptr<Logger> logger;
+        Logger::Level level = Logger::LOGGER_INFO;
+        indentation indent;
+        int step = 4;
+
+        template<typename... Args>
+        void operator()(Args... args) const
+        {
+            if (logger)
+                logger->log(level, indent, (args)...);
+            else
+                Logger::instance()->log(level, indent, (args)...);
+        }
+
+        void in() { indent += step; }
+        void out() { indent -= step; }
+
+        template<typename... Args>
+        void enter(Args... args)
+        {
+            operator()(args...);
+            in();
+        }
+
+        void enter()
+        {
+            operator()("{");
+            in();
+        }
+
+        template<typename... Args>
+        void leave(Args... args)
+        {
+            out();
+            operator()(args...);
+        }
+
+        void leave()
+        {
+            out();
+            operator()("}");
+        }
+    };
+    VSG_type_name(vsg::LogOutput);
 
 } // namespace vsg

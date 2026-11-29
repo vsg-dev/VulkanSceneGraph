@@ -20,10 +20,9 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include <vsg/commands/Command.h>
 #include <vsg/commands/Commands.h>
 #include <vsg/nodes/Geometry.h>
-#include <vsg/nodes/Group.h>
-#include <vsg/nodes/StateGroup.h>
 #include <vsg/state/MultisampleState.h>
 #include <vsg/state/ViewDependentState.h>
+#include <vsg/utils/ShaderSet.h>
 #include <vsg/vk/RenderPass.h>
 #include <vsg/vk/State.h>
 
@@ -60,17 +59,23 @@ CompileTraversal::~CompileTraversal()
 {
 }
 
-void CompileTraversal::add(ref_ptr<Device> device, const ResourceRequirements& resourceRequirements)
+void CompileTraversal::add(ref_ptr<Device> device, ref_ptr<TransferTask> transferTask, const ResourceRequirements& resourceRequirements)
 {
     auto queueFamily = device->getPhysicalDevice()->getQueueFamily(queueFlags);
     auto context = Context::create(device, resourceRequirements);
     context->instrumentation = instrumentation;
     context->commandPool = CommandPool::create(device, queueFamily, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT);
     context->graphicsQueue = device->getQueue(queueFamily, queueFamilyIndex);
+    context->transferTask = transferTask;
     contexts.push_back(context);
 }
 
-void CompileTraversal::add(Window& window, ref_ptr<ViewportState> viewport, const ResourceRequirements& resourceRequirements)
+void CompileTraversal::add(ref_ptr<Device> device, const ResourceRequirements& resourceRequirements)
+{
+    add(device, device->transferTask, resourceRequirements);
+}
+
+void CompileTraversal::add(Window& window, ref_ptr<TransferTask> transferTask, ref_ptr<ViewportState> viewport, const ResourceRequirements& resourceRequirements)
 {
     auto device = window.getOrCreateDevice();
     auto renderPass = window.getOrCreateRenderPass();
@@ -80,6 +85,7 @@ void CompileTraversal::add(Window& window, ref_ptr<ViewportState> viewport, cons
     context->renderPass = renderPass;
     context->commandPool = CommandPool::create(device, queueFamily, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT);
     context->graphicsQueue = device->getQueue(queueFamily, queueFamilyIndex);
+    context->transferTask = transferTask;
 
     if (viewport)
         context->defaultPipelineStates.emplace_back(viewport);
@@ -91,7 +97,15 @@ void CompileTraversal::add(Window& window, ref_ptr<ViewportState> viewport, cons
     contexts.push_back(context);
 }
 
-void CompileTraversal::add(Window& window, ref_ptr<View> view, const ResourceRequirements& resourceRequirements)
+void CompileTraversal::add(Window& window, ref_ptr<ViewportState> viewport, const ResourceRequirements& resourceRequirements)
+{
+    ref_ptr<TransferTask> transferTask;
+    if (auto device = window.getOrCreateDevice()) transferTask = device->transferTask;
+
+    add(window, transferTask, viewport, resourceRequirements);
+}
+
+void CompileTraversal::add(Window& window, ref_ptr<TransferTask> transferTask, ref_ptr<View> view, const ResourceRequirements& resourceRequirements)
 {
     auto device = window.getOrCreateDevice();
     auto renderPass = window.getOrCreateRenderPass();
@@ -101,6 +115,7 @@ void CompileTraversal::add(Window& window, ref_ptr<View> view, const ResourceReq
     context->renderPass = renderPass;
     context->commandPool = vsg::CommandPool::create(device, queueFamily, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT);
     context->graphicsQueue = device->getQueue(queueFamily, queueFamilyIndex);
+    context->transferTask = transferTask;
 
     if (renderPass->maxSamples != VK_SAMPLE_COUNT_1_BIT) context->overridePipelineStates.emplace_back(vsg::MultisampleState::create(renderPass->maxSamples));
 
@@ -117,22 +132,35 @@ void CompileTraversal::add(Window& window, ref_ptr<View> view, const ResourceReq
 
     contexts.push_back(context);
 
-    if (view->viewDependentState) addViewDependentState(*(view->viewDependentState), resourceRequirements);
+    if (view->viewDependentState) addViewDependentState(*(view->viewDependentState), device, transferTask, resourceRequirements);
 }
 
-void CompileTraversal::add(Framebuffer& framebuffer, ref_ptr<View> view, const ResourceRequirements& resourceRequirements)
+void CompileTraversal::add(Window& window, ref_ptr<View> view, const ResourceRequirements& resourceRequirements)
 {
-    auto device = framebuffer.getDevice();
-    auto renderPass = framebuffer.getRenderPass();
-    auto queueFamily = device->getPhysicalDevice()->getQueueFamily(VK_QUEUE_GRAPHICS_BIT);
+    ref_ptr<TransferTask> transferTask;
+    if (auto device = window.getOrCreateDevice()) transferTask = device->transferTask;
+
+    add(window, transferTask, view, resourceRequirements);
+}
+
+void CompileTraversal::add(Framebuffer& framebuffer, ref_ptr<TransferTask> transferTask, ref_ptr<View> view, const ResourceRequirements& resourceRequirements)
+{
+    ref_ptr<Device> device(framebuffer.getDevice());
     auto context = Context::create(device, resourceRequirements);
+    auto queueFamily = device->getPhysicalDevice()->getQueueFamily(VK_QUEUE_GRAPHICS_BIT);
     context->instrumentation = instrumentation;
-    context->renderPass = renderPass;
     context->commandPool = vsg::CommandPool::create(device, queueFamily, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT);
     context->graphicsQueue = device->getQueue(queueFamily, queueFamilyIndex);
+    context->transferTask = transferTask;
 
+    add(context, framebuffer, transferTask, view, resourceRequirements);
+}
+
+void CompileTraversal::add(ref_ptr<Context> context, Framebuffer& framebuffer, ref_ptr<TransferTask> transferTask, ref_ptr<View> view, const ResourceRequirements& resourceRequirements)
+{
+    ref_ptr<Device> device(framebuffer.getDevice());
+    auto renderPass = context->renderPass = framebuffer.getRenderPass();
     if (renderPass->maxSamples != VK_SAMPLE_COUNT_1_BIT) context->overridePipelineStates.emplace_back(vsg::MultisampleState::create(renderPass->maxSamples));
-
     context->overridePipelineStates.insert(context->overridePipelineStates.end(), view->overridePipelineStates.begin(), view->overridePipelineStates.end());
 
     if (view->camera && view->camera->viewportState)
@@ -146,7 +174,15 @@ void CompileTraversal::add(Framebuffer& framebuffer, ref_ptr<View> view, const R
 
     contexts.push_back(context);
 
-    if (view->viewDependentState) addViewDependentState(*(view->viewDependentState), resourceRequirements);
+    if (view->viewDependentState) addViewDependentState(*(view->viewDependentState), device, transferTask, resourceRequirements);
+}
+
+void CompileTraversal::add(Framebuffer& framebuffer, ref_ptr<View> view, const ResourceRequirements& resourceRequirements)
+{
+    ref_ptr<TransferTask> transferTask;
+    if (auto device = framebuffer.getDevice()) transferTask = device->transferTask;
+
+    add(framebuffer, transferTask, view, resourceRequirements);
 }
 
 void CompileTraversal::add(const Viewer& viewer, const ResourceRequirements& resourceRequirements)
@@ -157,8 +193,10 @@ void CompileTraversal::add(const Viewer& viewer, const ResourceRequirements& res
     {
         CompileTraversal* ct = nullptr;
         const ResourceRequirements& resourceRequirements;
+        ref_ptr<TransferTask> transferTask;
+
         AddViews(CompileTraversal* in_ct, const ResourceRequirements& in_rr) :
-            ct(in_ct), resourceRequirements(in_rr){};
+            ct(in_ct), resourceRequirements(in_rr) {}
 
         const char* className() const noexcept override { return "vsg::CompileTraversal::AddViews"; }
 
@@ -187,17 +225,20 @@ void CompileTraversal::add(const Viewer& viewer, const ResourceRequirements& res
             {
                 auto obj = objectStack.top();
                 if (auto window = obj.cast<Window>())
-                    ct->add(*window, ref_ptr<View>(&view), resourceRequirements);
+                    ct->add(*window, transferTask, ref_ptr<View>(&view), resourceRequirements);
                 else if (auto framebuffer = obj.cast<Framebuffer>())
-                    ct->add(*framebuffer, ref_ptr<View>(&view), resourceRequirements);
-
-                if (view.viewDependentState) ct->addViewDependentState(*view.viewDependentState, resourceRequirements);
+                    ct->add(*framebuffer, transferTask, ref_ptr<View>(&view), resourceRequirements);
             }
         }
     } addViews(this, resourceRequirements);
 
-    for (auto& task : viewer.recordAndSubmitTasks)
+    for (const auto& task : viewer.recordAndSubmitTasks)
     {
+        if (resourceRequirements.dataTransferHint == COMPILE_TRAVERSAL_USE_TRANSFER_TASK)
+        {
+            addViews.transferTask = task->transferTask;
+        }
+
         for (auto& cg : task->commandGraphs)
         {
             cg->accept(addViews);
@@ -205,20 +246,41 @@ void CompileTraversal::add(const Viewer& viewer, const ResourceRequirements& res
     }
 }
 
-void CompileTraversal::addViewDependentState(ViewDependentState& viewDependentState, const ResourceRequirements& resourceRequirements)
+void CompileTraversal::addViewDependentState(ViewDependentState& viewDependentState, ref_ptr<Device> device, ref_ptr<TransferTask> transferTask, const ResourceRequirements& resourceRequirements)
 {
     if (viewDependentState.shadowMaps.size() > 0)
     {
-        auto nested_view = viewDependentState.shadowMaps.front().view;
-        auto nested_framebuffer = viewDependentState.shadowMaps.front().renderGraph->framebuffer;
-        add(*nested_framebuffer, nested_view, resourceRequirements);
+        auto context = Context::create(device, resourceRequirements);
+        auto queueFamily = device->getPhysicalDevice()->getQueueFamily(VK_QUEUE_GRAPHICS_BIT);
+        context->instrumentation = instrumentation;
+        context->commandPool = vsg::CommandPool::create(device, queueFamily, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT);
+        context->graphicsQueue = device->getQueue(queueFamily, queueFamilyIndex);
+        context->transferTask = transferTask;
+
+        auto& shadowMap = viewDependentState.shadowMaps.front();
+        auto& nested_framebuffer = shadowMap.renderGraph->framebuffer;
+        if (!nested_framebuffer)
+        {
+            viewDependentState.compile(*context);
+            context->record();
+            context->waitForCompletion();
+        }
+
+        if (nested_framebuffer)
+        {
+            add(context, *nested_framebuffer, transferTask, shadowMap.view, resourceRequirements);
+        }
+        else
+        {
+            vsg::info("CompileTraversal::addViewDependentState(.., ", device, ", ", transferTask, "..) no framebuffer.");
+        }
     }
 }
 
 void CompileTraversal::assignInstrumentation(ref_ptr<Instrumentation> in_instrumentation)
 {
     instrumentation = in_instrumentation;
-    for (auto& context : contexts)
+    for (const auto& context : contexts)
     {
         context->instrumentation = shareOrDuplicateForThreadSafety(instrumentation);
     }
@@ -239,6 +301,8 @@ void CompileTraversal::apply(Compilable& node)
     {
         node.compile(*context);
     }
+
+    node.traverse(*this);
 }
 
 void CompileTraversal::apply(Commands& commands)
@@ -266,12 +330,9 @@ void CompileTraversal::apply(CommandGraph& commandGraph)
 {
     CPU_INSTRUMENTATION_L1_NC(instrumentation, "CompileTraversal CommandGraph", COLOR_COMPILE);
 
-    for (auto& context : contexts)
+    for (const auto& context : contexts)
     {
-        if (context->resourceRequirements.maxSlot > commandGraph.maxSlot)
-        {
-            commandGraph.maxSlot = context->resourceRequirements.maxSlot;
-        }
+        commandGraph.maxSlots.update(context->resourceRequirements.maxSlots);
     }
 
     commandGraph.traverse(*this);
@@ -285,10 +346,7 @@ void CompileTraversal::apply(SecondaryCommandGraph& secondaryCommandGraph)
 
     for (auto& context : contexts)
     {
-        if (context->resourceRequirements.maxSlot > secondaryCommandGraph.maxSlot)
-        {
-            secondaryCommandGraph.maxSlot = context->resourceRequirements.maxSlot;
-        }
+        secondaryCommandGraph.maxSlots.update(context->resourceRequirements.maxSlots);
 
         // save previous states to be restored after traversal
         auto previousRenderPass = context->renderPass;
@@ -331,15 +389,12 @@ void CompileTraversal::apply(RenderGraph& renderGraph)
         auto previousDefaultPipelineStates = context->defaultPipelineStates;
         auto previousOverridePipelineStates = context->overridePipelineStates;
 
+        // enable dynamic viewport state handling if required.
+        renderGraph.viewportStateHint = context->resourceRequirements.viewportStateHint;
+
+        mergeGraphicsPipelineStates(context->mask, context->defaultPipelineStates, renderGraph.viewportState);
+
         context->renderPass = renderGraph.getRenderPass();
-        if (renderGraph.window)
-        {
-            mergeGraphicsPipelineStates(context->mask, context->defaultPipelineStates, ViewportState::create(renderGraph.window->extent2D()));
-        }
-        else if (renderGraph.framebuffer)
-        {
-            mergeGraphicsPipelineStates(context->mask, context->defaultPipelineStates, ViewportState::create(renderGraph.framebuffer->extent2D()));
-        }
 
         if (context->renderPass)
         {
@@ -366,11 +421,13 @@ void CompileTraversal::apply(View& view)
         if (context_view && context_view.get() != &view) continue;
 
         // save previous states
+        auto previous_view = context->view;
         auto previous_viewID = context->viewID;
         auto previous_mask = context->mask;
         auto previous_overridePipelineStates = context->overridePipelineStates;
         auto previous_defaultPipelineStates = context->defaultPipelineStates;
 
+        context->view = &view;
         context->viewID = view.viewID;
         context->mask = view.mask;
         context->viewDependentState = view.viewDependentState.get();
@@ -381,12 +438,13 @@ void CompileTraversal::apply(View& view)
         }
 
         // assign view specific pipeline states
-        if (view.camera && view.camera->viewportState) mergeGraphicsPipelineStates(context->mask, context->defaultPipelineStates, view.camera->viewportState);
+        mergeGraphicsPipelineStates(context->mask, context->defaultPipelineStates, view.camera->viewportState);
         mergeGraphicsPipelineStates(context->mask, context->overridePipelineStates, view.overridePipelineStates);
 
         view.traverse(*this);
 
         // restore previous states
+        context->view = previous_view;
         context->viewID = previous_viewID;
         context->mask = previous_mask;
         context->defaultPipelineStates = previous_defaultPipelineStates;

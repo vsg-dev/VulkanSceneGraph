@@ -35,7 +35,7 @@ namespace vsg
     class VSG_DECLSPEC View : public Inherit<Group, View>
     {
     public:
-        View(ViewFeatures in_features = RECORD_ALL);
+        explicit View(ViewFeatures in_features = RECORD_ALL);
 
         // share the specified view's children, viewID, mask and camera ViewportState
         View(const View& view);
@@ -77,6 +77,9 @@ namespace vsg
         /// and when it is visited the visitor.traversalMask is &'ed with the mask to give the traversalMask to use in the subgraph.
         Mask mask = MASK_ALL;
 
+        /// LODScale scales
+        double LODScale = 1.0;
+
         /// bins
         std::vector<ref_ptr<Bin>> bins;
 
@@ -87,7 +90,7 @@ namespace vsg
         GraphicsPipelineStates overridePipelineStates;
 
     protected:
-        virtual ~View();
+        ~View() override;
     };
     VSG_type_name(vsg::View);
 

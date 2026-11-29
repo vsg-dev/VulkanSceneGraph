@@ -17,7 +17,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 #include <cstdio>
 
-#if defined(WIN32) && !defined(__CYGWIN__)
+#if defined(_WIN32) && !defined(__CYGWIN__)
 #    include <cstdlib>
 #    include <direct.h>
 #    include <io.h>
@@ -117,7 +117,7 @@ FileType vsg::fileType(const Path& path)
 #if defined(_MSC_VER) || defined(__MINGW32__)
     struct __stat64 stbuf;
     if (_wstat64(path.c_str(), &stbuf) != 0) return FILE_NOT_FOUND;
-#elif defined(__APPLE__)
+#elif defined(__APPLE__) || defined(__FreeBSD__)
     struct stat stbuf;
     if (stat(path.c_str(), &stbuf) != 0) return FILE_NOT_FOUND;
 #else
@@ -223,7 +223,7 @@ Path vsg::executableFilePath()
 {
     Path path;
 
-#if defined(WIN32)
+#if defined(_WIN32)
     TCHAR buf[PATH_MAX + 1];
     DWORD result = GetModuleFileName(NULL, buf, static_cast<DWORD>(std::size(buf) - 1));
     if (result && result < std::size(buf))

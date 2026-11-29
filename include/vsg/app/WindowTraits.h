@@ -21,18 +21,22 @@ namespace vsg
 
     // forward declare
     class Window;
+    class CommandLine;
 
     /// WindowTraits specifies the settings required when creating windows/vulkan instance/device.
     class VSG_DECLSPEC WindowTraits : public Inherit<Object, WindowTraits>
     {
     public:
         WindowTraits();
-        explicit WindowTraits(const WindowTraits& traits);
+        explicit WindowTraits(CommandLine& arguments);
+        explicit WindowTraits(const WindowTraits& traits, const CopyOp& copyop = {});
         explicit WindowTraits(const std::string& title);
         WindowTraits(int32_t in_x, int32_t in_y, uint32_t in_width, uint32_t in_height, const std::string& title = "vsg window");
         WindowTraits(uint32_t in_width, uint32_t in_height, const std::string& title = "vsg window");
 
         WindowTraits& operator=(const WindowTraits&) = delete;
+
+        ref_ptr<Object> clone(const CopyOp& copyop = {}) const override { return WindowTraits::create(*this, copyop); }
 
         /// set default values, called by all constructors except copy constructor
         void defaults();
@@ -59,6 +63,9 @@ namespace vsg
         // X11 hint of whether to ignore the Window managers redirection of window size/position
         bool overrideRedirect = false;
 
+        /// enable drag and drop
+        bool dragAndDrop = true;
+
         uint32_t vulkanVersion = VK_API_VERSION_1_0;
 
         SwapchainPreferences swapchainPreferences;
@@ -66,10 +73,10 @@ namespace vsg
         VkImageUsageFlags depthImageUsage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
 
         VkQueueFlags queueFlags = VK_QUEUE_GRAPHICS_BIT;
-        std::vector<float> queuePiorities{1.0, 0.0};
+        std::vector<float> queuePriorities{1.0, 0.0};
         VkPipelineStageFlagBits imageAvailableSemaphoreWaitFlag = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
 
-        // hints to which extenstion to enable during Instance/Device setup
+        // hints to which extension to enable during Instance/Device setup
         bool debugLayer = false;           // VK_LAYER_KHRONOS_validation
         bool synchronizationLayer = false; // VK_LAYER_KHRONOS_synchronization2
         bool apiDumpLayer = false;         // VK_LAYER_LUNARG_api_dump
@@ -95,7 +102,7 @@ namespace vsg
         std::any systemConnection;
 
     protected:
-        virtual ~WindowTraits() {}
+        ~WindowTraits() override {}
     };
     VSG_type_name(vsg::WindowTraits);
 

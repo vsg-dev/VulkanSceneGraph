@@ -29,8 +29,9 @@ namespace vsg
     class VSG_DECLSPEC ResourceRequirements
     {
     public:
-        ResourceRequirements(ref_ptr<ResourceHints> hints = {});
+        ResourceRequirements();
         ResourceRequirements(const ResourceRequirements& rhs) = default;
+        explicit ResourceRequirements(ref_ptr<ResourceHints> hints);
 
         ResourceRequirements& operator=(const ResourceRequirements& rhs) = default;
 
@@ -44,6 +45,13 @@ namespace vsg
             std::set<int32_t> indices;
             std::set<const Bin*> bins;
             std::set<const Light*> lights;
+
+            void add(ViewDetails& vd)
+            {
+                indices.insert(vd.indices.begin(), vd.indices.end());
+                bins.insert(vd.bins.begin(), vd.bins.end());
+                lights.insert(vd.lights.begin(), vd.lights.end());
+            }
         };
 
         using Descriptors = std::set<const Descriptor*>;
@@ -52,28 +60,7 @@ namespace vsg
         using Views = std::map<const View*, ViewDetails>;
         using ViewDetailStack = std::stack<ViewDetails>;
 
-        struct DynamicData
-        {
-            BufferInfoList bufferInfos;
-            ImageInfoList imageInfos;
-
-            explicit operator bool() const noexcept { return !bufferInfos.empty() || !imageInfos.empty(); }
-
-            void clear()
-            {
-                bufferInfos.clear();
-                imageInfos.clear();
-            }
-
-            void add(const DynamicData& dd)
-            {
-                bufferInfos.insert(bufferInfos.end(), dd.bufferInfos.begin(), dd.bufferInfos.end());
-                imageInfos.insert(imageInfos.end(), dd.imageInfos.begin(), dd.imageInfos.end());
-            }
-        };
-
-        DynamicData earlyDynamicData;
-        DynamicData lateDynamicData;
+        DynamicData dynamicData;
 
         Descriptors descriptors;
         DescriptorSets descriptorSets;
@@ -81,16 +68,32 @@ namespace vsg
         Views views;
         ViewDetailStack viewDetailsStack;
 
-        uint32_t maxSlot = 0;
+        Slots maxSlots;
         uint32_t externalNumDescriptorSets = 0;
         bool containsPagedLOD = false;
+
+        struct BufferProperties
+        {
+            VkBufferUsageFlags usageFlags = 0;
+            VkSharingMode sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+            bool operator<(const BufferProperties& rhs) const { return (usageFlags < rhs.usageFlags) || ((usageFlags == rhs.usageFlags) && (sharingMode < rhs.sharingMode)); }
+        };
+
+        std::map<BufferProperties, std::set<ref_ptr<BufferInfo>>> bufferInfos;
+        std::set<ref_ptr<ImageInfo>> imageInfos;
 
         VkDeviceSize minimumBufferSize = 16 * 1024 * 1024;
         VkDeviceSize minimumDeviceMemorySize = 16 * 1024 * 1024;
 
+        VkDeviceSize minimumStagingBufferSize = 16 * 1024 * 1024;
+
         uivec2 numLightsRange = {8, 1024};
         uivec2 numShadowMapsRange = {0, 64};
         uivec2 shadowMapSize = {2048, 2048};
+
+        DataTransferHint dataTransferHint = COMPILE_TRAVERSAL_USE_TRANSFER_TASK;
+        uint32_t viewportStateHint = DYNAMIC_VIEWPORTSTATE;
     };
     VSG_type_name(vsg::ResourceRequirements);
 
@@ -119,21 +122,26 @@ namespace vsg
         void apply(const DescriptorImage& descriptorImage) override;
         void apply(const PagedLOD& plod) override;
         void apply(const Light& light) override;
+        void apply(const RenderGraph& rg) override;
         void apply(const View& view) override;
         void apply(const DepthSorted& depthSorted) override;
+        void apply(const Layer& layer) override;
         void apply(const Bin& bin) override;
         void apply(const Geometry& geometry) override;
         void apply(const VertexDraw& vid) override;
         void apply(const VertexIndexDraw& vid) override;
         void apply(const BindVertexBuffers& bvb) override;
         void apply(const BindIndexBuffer& bib) override;
+        void apply(const InstanceNode& in) override;
+        void apply(const InstanceDraw& id) override;
+        void apply(const InstanceDrawIndexed& idi) override;
 
-        virtual void apply(ref_ptr<BufferInfo> bufferInfo);
+        using BufferProperties = ResourceRequirements::BufferProperties;
+
+        virtual void apply(ref_ptr<BufferInfo> bufferInfo, BufferProperties bufferProperties);
         virtual void apply(ref_ptr<ImageInfo> imageInfo);
 
     protected:
-        uint32_t _numResourceHintsAbove = 0;
-
         bool registerDescriptor(const Descriptor& descriptor);
     };
     VSG_type_name(vsg::CollectResourceRequirements);

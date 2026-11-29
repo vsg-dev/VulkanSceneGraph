@@ -78,7 +78,7 @@ namespace vsg
         void write(Output& output) const override;
 
     protected:
-        virtual ~PagedLOD();
+        ~PagedLOD() override;
 
     public:
         ref_ptr<Options> options;
@@ -88,6 +88,9 @@ namespace vsg
 
         mutable std::atomic_uint64_t frameHighResLastUsed{0};
         mutable std::atomic_uint requestCount{0};
+
+        mutable std::atomic_uint64_t frameNextLoadAttempt{0};
+        mutable std::atomic_uint64_t loadAttempts{0};
 
         enum RequestStatus : unsigned int
         {
@@ -107,46 +110,5 @@ namespace vsg
         ref_ptr<Node> pending;
     };
     VSG_type_name(vsg::PagedLOD);
-
-    struct PagedLODContainer : public Inherit<Object, PagedLODContainer>
-    {
-        PagedLODContainer(uint32_t maxNumPagedLOD = 10000);
-
-        struct List
-        {
-            uint32_t head = 0;
-            uint32_t tail = 0;
-            uint32_t count = 0;
-            std::string name;
-        };
-
-        struct Element
-        {
-            uint32_t previous = 0;
-            uint32_t next = 0;
-            ref_ptr<PagedLOD> plod;
-            List* list = nullptr;
-        };
-
-        using Elements = std::vector<Element>;
-
-        Elements elements;
-        List availableList;
-        List inactiveList;
-        List activeList;
-
-        void resize(uint32_t new_size);
-        void resize();
-        void inactive(const PagedLOD* plod);
-        void active(const PagedLOD* plod);
-        void remove(PagedLOD* plod);
-
-        void _move(const PagedLOD* plod, List* targetList);
-
-        bool check();
-        bool check(const List& list);
-
-        void print(std::ostream& out);
-    };
 
 } // namespace vsg

@@ -10,13 +10,14 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 </editor-fold> */
 
-#include <vsg/io/Options.h>
 #include <vsg/vk/DeviceFeatures.h>
 
 using namespace vsg;
 
-DeviceFeatures::DeviceFeatures()
+DeviceFeatures::DeviceFeatures() :
+    _features{}
 {
+    _features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
 }
 
 DeviceFeatures::~DeviceFeatures()
@@ -24,44 +25,13 @@ DeviceFeatures::~DeviceFeatures()
     clear();
 }
 
-VkPhysicalDeviceFeatures& DeviceFeatures::get()
-{
-    if (auto itr = _features.find(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2); itr != _features.end())
-    {
-        return reinterpret_cast<VkPhysicalDeviceFeatures2*>(itr->second)->features;
-    }
-
-    VkPhysicalDeviceFeatures2* feature = new VkPhysicalDeviceFeatures2{};
-    feature->sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
-    feature->pNext = nullptr;
-
-    _features[VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2] = reinterpret_cast<FeatureHeader*>(feature);
-
-    return feature->features;
-}
-
 void DeviceFeatures::clear()
 {
-    for (auto& feature : _features)
+    for (VkBaseOutStructure* ptr = reinterpret_cast<VkBaseOutStructure*>(_features.pNext); ptr != nullptr;)
     {
-        delete feature.second;
+        VkBaseOutStructure* next_ptr = reinterpret_cast<VkBaseOutStructure*>(ptr->pNext);
+        delete ptr;
+        ptr = next_ptr;
     }
-
-    _features.clear();
-}
-
-void* DeviceFeatures::data() const
-{
-    if (_features.empty()) return nullptr;
-
-    // chain the Feature pNext pointers together
-    FeatureHeader* previous = nullptr;
-    for (auto itr = _features.rbegin(); itr != _features.rend(); ++itr)
-    {
-        itr->second->pNext = previous;
-        previous = itr->second;
-    }
-
-    // return head of the chain
-    return const_cast<void*>(reinterpret_cast<const void*>(_features.begin()->second));
+    _features.pNext = nullptr;
 }

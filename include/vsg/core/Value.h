@@ -16,6 +16,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include <vsg/core/type_name.h>
 
 #include <vsg/maths/box.h>
+#include <vsg/maths/mat2.h>
 #include <vsg/maths/mat3.h>
 #include <vsg/maths/mat4.h>
 #include <vsg/maths/quat.h>
@@ -35,7 +36,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 namespace vsg
 {
     template<typename T>
-    class Value : public Data
+    class VSG_TEMPLATE_DECLSPEC Value : public Data
     {
     public:
         using value_type = T;
@@ -55,6 +56,15 @@ namespace vsg
         static ref_ptr<Value> create(Args&&... args)
         {
             return ref_ptr<Value>(new Value(std::forward<Args>(args)...));
+        }
+
+        template<typename... Args>
+        static ref_ptr<Value> create_if(bool flag, Args&&... args)
+        {
+            if (flag)
+                return ref_ptr<Value>(new Value(std::forward<Args>(args)...));
+            else
+                return {};
         }
 
         ref_ptr<Object> clone(const CopyOp& copyop = {}) const override
@@ -132,6 +142,9 @@ namespace vsg
         Value& operator=(const Value& rhs)
         {
             _value = rhs._value;
+
+            _copy(rhs);
+
             return *this;
         }
         Value& operator=(const value_type& rhs)
@@ -149,7 +162,7 @@ namespace vsg
         void set(const value_type& value) { _value = value; }
 
     protected:
-        virtual ~Value() {}
+        ~Value() override {}
 
     private:
         value_type _value;
@@ -192,10 +205,17 @@ namespace vsg
 
     VSG_value(stringValue, std::string);
     VSG_value(wstringValue, std::wstring);
+    VSG_value(pathValue, vsg::Path);
 
     VSG_value(boolValue, bool);
-    VSG_value(intValue, int);
-    VSG_value(uintValue, unsigned int);
+    VSG_value(byteValue, int8_t);
+    VSG_value(ubyteValue, uint8_t);
+    VSG_value(shortValue, int16_t);
+    VSG_value(ushortValue, uint16_t);
+    VSG_value(intValue, int32_t);
+    VSG_value(uintValue, uint32_t);
+    VSG_value(int64Value, int64_t);
+    VSG_value(uint64Value, uint64_t);
     VSG_value(floatValue, float);
     VSG_value(doubleValue, double);
 
@@ -230,6 +250,9 @@ namespace vsg
     VSG_value(uivec2Value, uivec2);
     VSG_value(uivec3Value, uivec3);
     VSG_value(uivec4Value, uivec4);
+
+    VSG_value(mat2Value, mat2);
+    VSG_value(dmat2Value, dmat2);
 
     VSG_value(mat3Value, mat3);
     VSG_value(dmat3Value, dmat3);

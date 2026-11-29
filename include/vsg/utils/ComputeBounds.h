@@ -22,7 +22,7 @@ namespace vsg
     class VSG_DECLSPEC ComputeBounds : public Inherit<ConstVisitor, ComputeBounds>
     {
     public:
-        ComputeBounds(ref_ptr<ArrayState> intialArrayState = {});
+        explicit ComputeBounds(ref_ptr<ArrayState> intialArrayState = {});
 
         /// Result of compute bounds traversal
         dbox bounds;
@@ -36,6 +36,9 @@ namespace vsg
 
         using MatrixStack = std::vector<dmat4>;
         MatrixStack matrixStack;
+
+        /// last instanceNode encountered (used by InstanceDraw)
+        const InstanceNode* instanceNode = nullptr;
 
         ref_ptr<const ushortArray> ushort_indices;
         ref_ptr<const uintArray> uint_indices;
@@ -51,6 +54,9 @@ namespace vsg
         void apply(const Geometry& geometry) override;
         void apply(const VertexDraw& vid) override;
         void apply(const VertexIndexDraw& vid) override;
+        void apply(const InstanceNode& in) override;
+        void apply(const InstanceDraw& id) override;
+        void apply(const InstanceDrawIndexed& id) override;
         void apply(const BindVertexBuffers& bvb) override;
         void apply(const BindIndexBuffer& bib) override;
         void apply(const StateCommand& statecommand) override;
@@ -65,7 +71,7 @@ namespace vsg
         void apply(const uintArray& array) override;
 
         virtual void applyDraw(uint32_t firstVertex, uint32_t vertexCount, uint32_t firstInstance, uint32_t instanceCount);
-        virtual void applyDrawIndexed(uint32_t firstIndex, uint32_t indexCount, uint32_t firstInstance, uint32_t instanceCount);
+        virtual void applyDrawIndexed(uint32_t firstIndex, uint32_t indexCount, uint32_t firstInstance, uint32_t vertexOffset, uint32_t instanceCount);
 
         void add(const dbox& bb);
         void add(const dsphere& bs);

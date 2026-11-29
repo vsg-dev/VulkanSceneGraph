@@ -10,10 +10,9 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 </editor-fold> */
 
-#include <vsg/core/Allocator.h>
 #include <vsg/core/Exception.h>
+#include <vsg/core/MemorySlots.h>
 #include <vsg/io/Logger.h>
-#include <vsg/io/Options.h>
 
 #include <algorithm>
 
@@ -47,7 +46,8 @@ MemorySlots::~MemorySlots()
         else
         {
             info("MemorySlots::~MemorySlots() ", this, ", not all slots restored correctly.");
-            info_stream([&](auto& fout) { report(fout); });
+            LogOutput output;
+            report(output);
         }
     }
     if (memoryTracking & MEMORY_TRACKING_CHECK_ACTIONS)
@@ -84,13 +84,13 @@ bool MemorySlots::check() const
     }
 
     size_t availableSize = 0;
-    for (auto& offsetSize : _offsetSizes)
+    for (const auto& offsetSize : _offsetSizes)
     {
         availableSize += offsetSize.second;
     }
 
     size_t reservedSize = 0;
-    for (auto& offsetSize : _reservedMemory)
+    for (const auto& offsetSize : _reservedMemory)
     {
         reservedSize += offsetSize.second;
     }
@@ -99,7 +99,9 @@ bool MemorySlots::check() const
     if (computedSize != _totalMemorySize)
     {
         warn("MemorySlots::check() ", this, " failed, computedSize (", computedSize, ") != _totalMemorySize (", _totalMemorySize, ")");
-        warn_stream([&](auto& fout) { report(fout); });
+
+        LogOutput output;
+        report(output);
 
         return false;
     }
@@ -107,18 +109,20 @@ bool MemorySlots::check() const
     return true;
 }
 
-void MemorySlots::report(std::ostream& out) const
+void MemorySlots::report(LogOutput& out) const
 {
-    out << "MemorySlots::report() " << this << std::endl;
+    out.enter("MemorySlots::report(...)");
+    out("MemorySlots::report() ", this);
     for (auto& [offset, size] : _offsetSizes)
     {
-        out << "    available " << offset << ", " << size << std::endl;
+        out("    available ", offset, ", ", size);
     }
 
     for (auto& [offset, size] : _reservedMemory)
     {
-        out << "    reserved " << std::dec << offset << ", " << size << std::endl;
+        out("    reserved ", std::dec, offset, ", ", size);
     }
+    out.leave();
 }
 
 void MemorySlots::insertAvailableSlot(size_t offset, size_t size)

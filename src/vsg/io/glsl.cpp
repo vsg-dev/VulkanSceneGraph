@@ -34,7 +34,8 @@ namespace
         {".rmiss", VK_SHADER_STAGE_MISS_BIT_KHR},
         {".rcall", VK_SHADER_STAGE_CALLABLE_BIT_KHR},
         {".glsl", VK_SHADER_STAGE_ALL},
-        {".hlsl", VK_SHADER_STAGE_ALL}};
+        {".hlsl", VK_SHADER_STAGE_ALL},
+        {".h", VK_SHADER_STAGE_ALL}};
 } // namespace
 
 glsl::glsl()
@@ -145,7 +146,7 @@ bool glsl::write(const Object* object, const Path& filename, ref_ptr<const Optio
 
 bool glsl::getFeatures(Features& features) const
 {
-    for (auto& ext : s_extensionToStage)
+    for (const auto& ext : s_extensionToStage)
     {
         features.extensionFeatureMap[ext.first] = static_cast<ReaderWriter::FeatureMask>(ReaderWriter::READ_FILENAME | ReaderWriter::WRITE_FILENAME);
     }

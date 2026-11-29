@@ -25,7 +25,7 @@ namespace vsg
     /// Base class for setting up the various pipeline states with the VkGraphicsPipelineCreateInfo
     /// Subclasses are ColorBlendState, DepthStencilState, DynamicState, InputAssemblyState,
     /// MultisampleState, RasterizationState, TessellationState, VertexInputState and ViewportState.
-    class VSG_DECLSPEC GraphicsPipelineState : public Inherit<Object, GraphicsPipelineState>
+    class VSG_DECLSPEC GraphicsPipelineState : public Inherit<StateCommand, GraphicsPipelineState>
     {
     public:
         GraphicsPipelineState() {}
@@ -36,6 +36,7 @@ namespace vsg
         Mask mask = MASK_ALL;
 
         virtual void apply(Context& context, VkGraphicsPipelineCreateInfo& pipelineInfo) const = 0;
+        void record(CommandBuffer&) const override {};
 
     public:
         int compare(const Object& rhs) const override;
@@ -43,7 +44,7 @@ namespace vsg
         void write(Output& output) const override;
 
     protected:
-        virtual ~GraphicsPipelineState() {}
+        ~GraphicsPipelineState() override {}
     };
     VSG_type_name(vsg::GraphicsPipelineState);
 
@@ -80,18 +81,22 @@ namespace vsg
         void compile(Context& context);
 
         // remove the local reference to the Vulkan implementation
-        void release(uint32_t viewID) { _implementation[viewID] = {}; }
+        void release(uint32_t viewID)
+        {
+            if (viewID < static_cast<uint32_t>(_implementation.size())) _implementation[viewID] = {};
+        }
         void release() { _implementation.clear(); }
 
     protected:
-        virtual ~GraphicsPipeline();
+        ~GraphicsPipeline() override;
 
         struct Implementation : public Inherit<Object, Implementation>
         {
             Implementation(Context& context, Device* device, const RenderPass* renderPass, const PipelineLayout* pipelineLayout, const ShaderStages& shaderStages, const GraphicsPipelineStates& pipelineStates, uint32_t subpass);
 
-            virtual ~Implementation();
+            ~Implementation() override;
 
+            GraphicsPipelineStates _pipelineStates;
             VkPipeline _pipeline;
 
             ref_ptr<Device> _device;
@@ -105,7 +110,7 @@ namespace vsg
     class VSG_DECLSPEC BindGraphicsPipeline : public Inherit<StateCommand, BindGraphicsPipeline>
     {
     public:
-        BindGraphicsPipeline(GraphicsPipeline* in_pipeline = nullptr);
+        explicit BindGraphicsPipeline(ref_ptr<GraphicsPipeline> in_pipeline = {});
 
         /// pipeline to pass in the vkCmdBindPipeline call;
         ref_ptr<GraphicsPipeline> pipeline;
@@ -123,7 +128,7 @@ namespace vsg
         virtual void release();
 
     public:
-        virtual ~BindGraphicsPipeline();
+        ~BindGraphicsPipeline() override;
     };
     VSG_type_name(vsg::BindGraphicsPipeline);
 

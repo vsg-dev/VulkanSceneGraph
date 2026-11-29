@@ -32,7 +32,7 @@ namespace vsg
         const uint32_t queueFamilyIndex;
         const VkCommandPoolCreateFlags flags;
 
-        void reset(VkCommandPoolResetFlags reset_flags = VK_COMMAND_POOL_RESET_RELEASE_RESOURCES_BIT) const { vkResetCommandPool(*_device, _commandPool, reset_flags); }
+        void reset(VkCommandPoolResetFlags reset_flags = 0) const;
 
         /// allocate CommandBuffer from CommandPool
         ref_ptr<CommandBuffer> allocate(VkCommandBufferLevel level = VK_COMMAND_BUFFER_LEVEL_PRIMARY);
@@ -41,7 +41,7 @@ namespace vsg
         const Device* getDevice() const { return _device; }
 
     protected:
-        virtual ~CommandPool();
+        ~CommandPool() override;
 
         friend CommandBuffer;
 

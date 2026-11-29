@@ -12,7 +12,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 #include <vsg/core/Exception.h>
 #include <vsg/io/Logger.h>
-#include <vsg/io/Options.h>
 #include <vsg/vk/DeviceExtensions.h>
 #include <vsg/vk/Instance.h>
 #include <vsg/vk/PhysicalDevice.h>
@@ -60,7 +59,7 @@ InstanceLayerProperties vsg::enumerateInstanceLayerProperties()
     return availableLayers;
 }
 
-Names vsg::validateInstancelayerNames(const Names& names)
+Names vsg::validateInstanceLayerNames(const Names& names)
 {
     if (names.empty()) return names;
 
@@ -92,6 +91,37 @@ Names vsg::validateInstancelayerNames(const Names& names)
     return validatedNames;
 }
 
+bool vsg::containsInstanceLayerName(const Names& names, const char* layerName)
+{
+    if (!layerName) return false;
+
+    auto cmpFunc = [&](const char* name) {
+        return strcmp(name, layerName) == 0;
+    };
+    return std::find_if(names.begin(), names.end(), cmpFunc) != names.end();
+}
+
+static VKAPI_ATTR VkBool32 VKAPI_CALL debugUtilsMessengerCallback(
+    VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity,
+    VkDebugUtilsMessageTypeFlagsEXT /*messageType*/,
+    const VkDebugUtilsMessengerCallbackDataEXT* pCallbackData,
+    void* /*pUserData*/)
+{
+    vsg::Logger::Level level = vsg::Logger::LOGGER_INFO;
+    if ((messageSeverity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) != 0)
+        level = vsg::Logger::LOGGER_ERROR;
+    else if ((messageSeverity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) != 0)
+        level = vsg::Logger::LOGGER_WARN;
+    else if ((messageSeverity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT) != 0)
+        level = vsg::Logger::LOGGER_INFO;
+    else if ((messageSeverity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT) != 0)
+        level = vsg::Logger::LOGGER_DEBUG;
+
+    vsg::log(level, "[Vulkan] ", pCallbackData->pMessage);
+
+    return VK_FALSE;
+}
+
 Instance::Instance(Names instanceExtensions, Names layers, uint32_t vulkanApiVersion, AllocationCallbacks* allocator) :
     apiVersion(vulkanApiVersion)
 {
@@ -107,11 +137,15 @@ Instance::Instance(Names instanceExtensions, Names layers, uint32_t vulkanApiVer
     createInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
     createInfo.pApplicationInfo = &appInfo;
 
+    createInfo.flags = 0;
+
+#if defined(__APPLE__)
     if (vsg::isExtensionSupported(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME))
     {
         instanceExtensions.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
         createInfo.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
     }
+#endif
 
     createInfo.enabledExtensionCount = static_cast<uint32_t>(instanceExtensions.size());
     createInfo.ppEnabledExtensionNames = instanceExtensions.empty() ? nullptr : instanceExtensions.data();
@@ -119,7 +153,29 @@ Instance::Instance(Names instanceExtensions, Names layers, uint32_t vulkanApiVer
     createInfo.enabledLayerCount = static_cast<uint32_t>(layers.size());
     createInfo.ppEnabledLayerNames = layers.empty() ? nullptr : layers.data();
 
-    createInfo.pNext = nullptr;
+    std::vector<VkValidationFeatureEnableEXT> enabledValidationFeatures;
+    std::vector<VkValidationFeatureDisableEXT> disabledValidationFeatures;
+
+    // synchronization validation requires VkValidationFeaturesEXT
+    if (containsInstanceLayerName(layers, "VK_LAYER_KHRONOS_synchronization2")) enabledValidationFeatures.push_back(VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT);
+
+    // set up the VkValidationFeaturesEXT if required
+    VkValidationFeaturesEXT validationFeatures{};
+    if (!enabledValidationFeatures.empty() || !disabledValidationFeatures.empty())
+    {
+        validationFeatures.sType = VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT;
+        validationFeatures.enabledValidationFeatureCount = static_cast<uint32_t>(enabledValidationFeatures.size());
+        validationFeatures.pEnabledValidationFeatures = enabledValidationFeatures.data();
+
+        validationFeatures.disabledValidationFeatureCount = static_cast<uint32_t>(disabledValidationFeatures.size());
+        validationFeatures.pDisabledValidationFeatures = disabledValidationFeatures.data();
+
+        createInfo.pNext = &validationFeatures;
+    }
+    else
+    {
+        createInfo.pNext = nullptr;
+    }
 
     VkInstance instance;
     VkResult result = vkCreateInstance(&createInfo, allocator, &instance);
@@ -145,6 +201,16 @@ Instance::Instance(Names instanceExtensions, Names layers, uint32_t vulkanApiVer
     }
 
     _extensions = InstanceExtensions::create(this);
+
+    if (isExtensionSupported(VK_EXT_DEBUG_UTILS_EXTENSION_NAME) && _extensions->vkCreateDebugUtilsMessengerEXT)
+    {
+        VkDebugUtilsMessengerCreateInfoEXT debugUtilsMessengerCreateInfo{};
+        debugUtilsMessengerCreateInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
+        debugUtilsMessengerCreateInfo.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT;
+        debugUtilsMessengerCreateInfo.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
+        debugUtilsMessengerCreateInfo.pfnUserCallback = debugUtilsMessengerCallback;
+        result = _extensions->vkCreateDebugUtilsMessengerEXT(instance, &debugUtilsMessengerCreateInfo, nullptr, &_debugUtilsMessenger);
+    }
 }
 
 Instance::~Instance()
@@ -153,6 +219,11 @@ Instance::~Instance()
 
     if (_instance)
     {
+        if (_debugUtilsMessenger != VK_NULL_HANDLE && _extensions->vkDestroyDebugUtilsMessengerEXT)
+        {
+            _extensions->vkDestroyDebugUtilsMessengerEXT(_instance, _debugUtilsMessenger, nullptr);
+        }
+
         vkDestroyInstance(_instance, _allocator);
     }
 }

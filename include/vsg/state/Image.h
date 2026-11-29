@@ -25,7 +25,7 @@ namespace vsg
     {
     public:
         /// create a vsg::Image, optional Data is used to initialize createInfo, delay VkImage creation to compile
-        Image(ref_ptr<Data> in_data = {});
+        explicit Image(ref_ptr<Data> in_data = {});
 
         /// create a vsg::Image wrapper for specified VkImage
         Image(VkImage image, Device* device);
@@ -67,11 +67,12 @@ namespace vsg
         /// return true if the Image's data has been modified and should be copied to the buffer, updating the device specific ModifiedCount to the Data's ModifiedCount.
         bool syncModifiedCount(uint32_t deviceID) { return data && data->getModifiedCount(_vulkanData[deviceID].copiedModifiedCount); }
 
-        virtual void compile(Device* device);
-        virtual void compile(Context& context);
+        virtual VkResult compile(Device* device);
+        virtual VkResult compile(Context& context);
+        virtual VkResult compile(MemoryBufferPools& memoryBufferPools);
 
     protected:
-        virtual ~Image();
+        ~Image() override;
 
         struct VulkanData
         {

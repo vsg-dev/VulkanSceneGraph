@@ -40,8 +40,8 @@ namespace vsg
 
         int queueFamily = -1;
         int presentFamily = -1;
-        uint32_t maxSlot = 2;
         int submitOrder = 0;
+        Slots maxSlots;
 
         ref_ptr<RecordTraversal> getOrCreateRecordTraversal();
 
@@ -55,7 +55,7 @@ namespace vsg
         ref_ptr<Instrumentation> instrumentation;
 
     protected:
-        virtual ~CommandGraph();
+        ~CommandGraph() override;
 
         CommandBuffers _commandBuffers; // assign one per index? Or just use round robin, each has a CommandPool
     };

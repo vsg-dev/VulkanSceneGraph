@@ -11,9 +11,9 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 </editor-fold> */
 
 #include <vsg/app/View.h>
-#include <vsg/io/Options.h>
 #include <vsg/nodes/Bin.h>
 #include <vsg/state/ViewDependentState.h>
+#include <vsg/utils/ShaderSet.h>
 #include <vsg/vk/Context.h>
 
 using namespace vsg;
@@ -78,7 +78,8 @@ View::View(const View& view) :
     Inherit(view),
     viewID(sharedViewID(view.viewID)),
     features(view.features),
-    mask(view.mask)
+    mask(view.mask),
+    LODScale(view.LODScale)
 {
     if (view.camera && view.camera->viewportState)
     {

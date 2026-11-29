@@ -12,64 +12,48 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 #include <vsg/app/TransferTask.h>
 #include <vsg/app/View.h>
+#include <vsg/core/MipmapLayout.h>
 #include <vsg/io/Logger.h>
 #include <vsg/ui/ApplicationEvent.h>
+#include <vsg/utils/Instrumentation.h>
 #include <vsg/vk/State.h>
 
 using namespace vsg;
 
 TransferTask::TransferTask(Device* in_device, uint32_t numBuffers) :
-    device(in_device)
+    device(in_device),
+    _bufferCount(numBuffers)
 {
     CPU_INSTRUMENTATION_L1(instrumentation);
 
-    _currentFrameIndex = numBuffers; // numBuffers is used to signify unset value
+    _earlyDataToCopy.name = "_earlyDataToCopy";
+    _lateDataToCopy.name = "_lateDataToCopy";
+
     for (uint32_t i = 0; i < numBuffers; ++i)
     {
-        _indices.emplace_back(numBuffers); // numBuffers is used to signify unset value
+        _earlyDataToCopy.frames.emplace_back(TransferBlock::create());
+        _lateDataToCopy.frames.emplace_back(TransferBlock::create());
     }
 
-    _frames.resize(numBuffers);
+    // level = Logger::LOGGER_INFO;
 }
 
-void TransferTask::advance()
+bool TransferTask::containsDataToTransfer(TransferMask transferMask) const
 {
-    CPU_INSTRUMENTATION_L1(instrumentation);
-
-    if (_currentFrameIndex >= _indices.size())
-    {
-        // first frame so set to 0
-        _currentFrameIndex = 0;
-    }
-    else
-    {
-        ++_currentFrameIndex;
-        if (_currentFrameIndex > _indices.size() - 1) _currentFrameIndex = 0;
-
-        // shift the index for previous frames
-        for (size_t i = _indices.size() - 1; i >= 1; --i)
-        {
-            _indices[i] = _indices[i - 1];
-        }
-    }
-
-    // pass the index for the current frame
-    _indices[0] = _currentFrameIndex;
+    std::scoped_lock<std::mutex> lock(_mutex);
+    return (((transferMask & TRANSFER_BEFORE_RECORD_TRAVERSAL) != 0) && _earlyDataToCopy.containsDataToTransfer()) ||
+           (((transferMask & TRANSFER_AFTER_RECORD_TRAVERSAL) != 0) && _lateDataToCopy.containsDataToTransfer());
 }
 
-size_t TransferTask::index(size_t relativeFrameIndex) const
+void TransferTask::assignTransferConsumedCompletedSemaphore(TransferMask transferMask, ref_ptr<Semaphore> semaphore)
 {
-    return relativeFrameIndex < _indices.size() ? _indices[relativeFrameIndex] : _indices.size();
+    if ((transferMask & TRANSFER_BEFORE_RECORD_TRAVERSAL) != 0) _earlyDataToCopy.transferConsumerCompletedSemaphore = semaphore;
+    if ((transferMask & TRANSFER_AFTER_RECORD_TRAVERSAL) != 0) _lateDataToCopy.transferConsumerCompletedSemaphore = semaphore;
 }
 
-bool TransferTask::containsDataToTransfer() const
+void TransferTask::assign(const DynamicData& dynamicData)
 {
-    return !_dynamicDataMap.empty() || !_dynamicImageInfoSet.empty();
-}
-
-void TransferTask::assign(const ResourceRequirements::DynamicData& dynamicData)
-{
-    CPU_INSTRUMENTATION_L1(instrumentation);
+    CPU_INSTRUMENTATION_L2(instrumentation);
 
     assign(dynamicData.bufferInfos);
     assign(dynamicData.imageInfos);
@@ -77,38 +61,50 @@ void TransferTask::assign(const ResourceRequirements::DynamicData& dynamicData)
 
 void TransferTask::assign(const BufferInfoList& bufferInfoList)
 {
-    CPU_INSTRUMENTATION_L1(instrumentation);
+    CPU_INSTRUMENTATION_L2(instrumentation);
+
+    std::scoped_lock<std::mutex> lock(_mutex);
+
+    log(level, "TransferTask::assign(BufferInfoList) ", this, ", bufferInfoList.size() = ", bufferInfoList.size());
 
     for (auto& bufferInfo : bufferInfoList)
     {
-        _dynamicDataMap[bufferInfo->buffer][bufferInfo->offset] = bufferInfo;
-    }
-
-    // compute total data size
-    VkDeviceSize offset = 0;
-    VkDeviceSize alignment = 4;
-
-    _dynamicDataTotalRegions = 0;
-    for (auto& entry : _dynamicDataMap)
-    {
-        auto& bufferInfos = entry.second;
-        for (auto& offset_bufferInfo : bufferInfos)
+        if (bufferInfo->buffer && bufferInfo->data)
         {
-            auto& bufferInfo = offset_bufferInfo.second;
-            VkDeviceSize endOfEntry = offset + bufferInfo->range;
-            offset = (/*alignment == 1 ||*/ (endOfEntry % alignment) == 0) ? endOfEntry : ((endOfEntry / alignment) + 1) * alignment;
-            ++_dynamicDataTotalRegions;
+            DataToCopy& dataToCopy = (bufferInfo->data->properties.dataVariance >= DYNAMIC_DATA_TRANSFER_AFTER_RECORD) ? _lateDataToCopy : _earlyDataToCopy;
+            dataToCopy.dataMap[bufferInfo->buffer][bufferInfo->offset] = bufferInfo;
+        }
+        else
+        {
+            debug("TransferTask::assign(const BufferInfoList& bufferInfoList) bufferInfo ignored as incomplete, buffer = ", bufferInfo->buffer, ", data = ", bufferInfo->data);
         }
     }
-    _dynamicDataTotalSize = offset;
 }
 
-void TransferTask::_transferBufferInfos(VkCommandBuffer vk_commandBuffer, Frame& frame, VkDeviceSize& offset)
+bool TransferTask::DataToCopy::requiresCopy(uint32_t deviceID) const
+{
+    for (auto buffer_itr = dataMap.begin(); buffer_itr != dataMap.end(); ++buffer_itr)
+    {
+        auto& bufferInfos = buffer_itr->second;
+        for (auto bufferInfo_itr = bufferInfos.begin(); bufferInfo_itr != bufferInfos.end(); ++bufferInfo_itr)
+        {
+            auto& bufferInfo = bufferInfo_itr->second;
+            if ((bufferInfo->referenceCount() > 1) && bufferInfo->requiresCopy(deviceID)) return true;
+        }
+    }
+
+    for (auto imageInfo_itr = imageInfoSet.begin(); imageInfo_itr != imageInfoSet.end(); ++imageInfo_itr)
+    {
+        auto& imageInfo = *imageInfo_itr;
+        if ((imageInfo->referenceCount() > 1) && imageInfo->requiresCopy(deviceID)) return true;
+    }
+
+    return false;
+}
+
+void TransferTask::_transferBufferInfos(DataToCopy& dataToCopy, VkCommandBuffer vk_commandBuffer, TransferBlock& frame, VkDeviceSize& offset)
 {
     CPU_INSTRUMENTATION_L1(instrumentation);
-
-    Logger::Level level = Logger::LOGGER_DEBUG;
-    //level = Logger::LOGGER_INFO;
 
     auto deviceID = device->deviceID;
     auto& staging = frame.staging;
@@ -118,21 +114,24 @@ void TransferTask::_transferBufferInfos(VkCommandBuffer vk_commandBuffer, Frame&
     VkDeviceSize alignment = 4;
 
     copyRegions.clear();
-    copyRegions.resize(_dynamicDataTotalRegions);
+    copyRegions.resize(dataToCopy.dataTotalRegions);
     VkBufferCopy* pRegions = copyRegions.data();
 
+    log(level, "  TransferTask::_transferBufferInfos(..) ", this);
+
     // copy any modified BufferInfo
-    for (auto buffer_itr = _dynamicDataMap.begin(); buffer_itr != _dynamicDataMap.end();)
+    for (auto buffer_itr = dataToCopy.dataMap.begin(); buffer_itr != dataToCopy.dataMap.end();)
     {
         auto& bufferInfos = buffer_itr->second;
 
         uint32_t regionCount = 0;
+        log(level, "    copying bufferInfos.size() = ", bufferInfos.size(), "{");
         for (auto bufferInfo_itr = bufferInfos.begin(); bufferInfo_itr != bufferInfos.end();)
         {
             auto& bufferInfo = bufferInfo_itr->second;
             if (bufferInfo->referenceCount() == 1)
             {
-                log(level, "BufferInfo only ref left ", bufferInfo, ", ", bufferInfo->referenceCount());
+                log(level, "    BufferInfo only ref left ", bufferInfo, ", ", bufferInfo->referenceCount());
                 bufferInfo_itr = bufferInfos.erase(bufferInfo_itr);
             }
             else
@@ -146,14 +145,28 @@ void TransferTask::_transferBufferInfos(VkCommandBuffer vk_commandBuffer, Frame&
                     // record region
                     pRegions[regionCount++] = VkBufferCopy{offset, bufferInfo->offset, bufferInfo->range};
 
-                    log(level, "       copying ", bufferInfo, ", ", bufferInfo->data, " to ", (void*)ptr);
+                    log(level, "       copying ", bufferInfo, ", ", bufferInfo->data, " to ", static_cast<void*>(ptr));
 
                     VkDeviceSize endOfEntry = offset + bufferInfo->range;
                     offset = (/*alignment == 1 ||*/ (endOfEntry % alignment) == 0) ? endOfEntry : ((endOfEntry / alignment) + 1) * alignment;
                 }
-                ++bufferInfo_itr;
+                else
+                {
+                    log(level, "       no need to copy ", bufferInfo);
+                }
+
+                if (bufferInfo->data->dynamic())
+                {
+                    ++bufferInfo_itr;
+                }
+                else
+                {
+                    log(level, "       removing copied static data: ", bufferInfo, ", ", bufferInfo->data);
+                    bufferInfo_itr = bufferInfos.erase(bufferInfo_itr);
+                }
             }
         }
+        log(level, "    } bufferInfos.size() = ", bufferInfos.size(), "{");
 
         if (regionCount > 0)
         {
@@ -169,8 +182,8 @@ void TransferTask::_transferBufferInfos(VkCommandBuffer vk_commandBuffer, Frame&
 
         if (bufferInfos.empty())
         {
-            log(level, "bufferInfos.empty()");
-            buffer_itr = _dynamicDataMap.erase(buffer_itr);
+            log(level, "    bufferInfos.empty()");
+            buffer_itr = dataToCopy.dataMap.erase(buffer_itr);
         }
         else
         {
@@ -181,55 +194,37 @@ void TransferTask::_transferBufferInfos(VkCommandBuffer vk_commandBuffer, Frame&
 
 void TransferTask::assign(const ImageInfoList& imageInfoList)
 {
-    CPU_INSTRUMENTATION_L1(instrumentation);
+    CPU_INSTRUMENTATION_L2(instrumentation);
 
-    Logger::Level level = Logger::LOGGER_DEBUG;
-    //level = Logger::LOGGER_INFO;
+    std::scoped_lock<std::mutex> lock(_mutex);
 
-    log(level, "TransferTask::assign(imageInfoList) ", imageInfoList.size());
+    log(level, "TransferTask::assign(ImageInfoList) ", this, ", imageInfoList.size() = ", imageInfoList.size());
+
     for (auto& imageInfo : imageInfoList)
     {
-        log(level, "    imageInfo ", imageInfo, ", ", imageInfo->imageView, ", ", imageInfo->imageView->image, ", ", imageInfo->imageView->image->data);
-        _dynamicImageInfoSet.insert(imageInfo);
+        if (imageInfo->imageView && imageInfo->imageView->image->data)
+        {
+            log(level, "    imageInfo ", imageInfo, ", ", imageInfo->imageView, ", ", imageInfo->imageView->image, ", ", imageInfo->imageView->image->data);
+            DataToCopy& dataToCopy = (imageInfo->imageView->image->data->properties.dataVariance >= DYNAMIC_DATA_TRANSFER_AFTER_RECORD) ? _lateDataToCopy : _earlyDataToCopy;
+            dataToCopy.imageInfoSet.insert(imageInfo);
+        }
     }
-
-    // compute total data size
-    VkDeviceSize offset = 0;
-    VkDeviceSize alignment = 4;
-
-    for (auto& imageInfo : _dynamicImageInfoSet)
-    {
-        auto data = imageInfo->imageView->image->data;
-
-        VkFormat targetFormat = imageInfo->imageView->format;
-        auto targetTraits = getFormatTraits(targetFormat);
-        VkDeviceSize imageTotalSize = targetTraits.size * data->valueCount();
-
-        VkDeviceSize endOfEntry = offset + imageTotalSize;
-        offset = (/*alignment == 1 ||*/ (endOfEntry % alignment) == 0) ? endOfEntry : ((endOfEntry / alignment) + 1) * alignment;
-    }
-    _dynamicImageTotalSize = offset;
-
-    log(level, "    _dynamicImageTotalSize = ", _dynamicImageTotalSize);
 }
 
-void TransferTask::_transferImageInfos(VkCommandBuffer vk_commandBuffer, Frame& frame, VkDeviceSize& offset)
+void TransferTask::_transferImageInfos(DataToCopy& dataToCopy, VkCommandBuffer vk_commandBuffer, TransferBlock& frame, VkDeviceSize& offset)
 {
     CPU_INSTRUMENTATION_L1(instrumentation);
-
-    Logger::Level level = Logger::LOGGER_DEBUG;
-    //level = Logger::LOGGER_INFO;
 
     auto deviceID = device->deviceID;
 
     // transfer any modified ImageInfo
-    for (auto imageInfo_itr = _dynamicImageInfoSet.begin(); imageInfo_itr != _dynamicImageInfoSet.end();)
+    for (auto imageInfo_itr = dataToCopy.imageInfoSet.begin(); imageInfo_itr != dataToCopy.imageInfoSet.end();)
     {
         auto& imageInfo = *imageInfo_itr;
         if (imageInfo->referenceCount() == 1)
         {
             log(level, "ImageInfo only ref left ", imageInfo, ", ", imageInfo->referenceCount());
-            imageInfo_itr = _dynamicImageInfoSet.erase(imageInfo_itr);
+            imageInfo_itr = dataToCopy.imageInfoSet.erase(imageInfo_itr);
         }
         else
         {
@@ -237,34 +232,47 @@ void TransferTask::_transferImageInfos(VkCommandBuffer vk_commandBuffer, Frame& 
             {
                 _transferImageInfo(vk_commandBuffer, frame, offset, *imageInfo);
             }
+            else
+            {
+                log(level, "    no need to copy ", imageInfo);
+            }
 
-            ++imageInfo_itr;
+            if (imageInfo->imageView->image->data->dynamic())
+            {
+                ++imageInfo_itr;
+            }
+            else
+            {
+                log(level, "    removing copied static image data: ", imageInfo, ", ", imageInfo->imageView->image->data);
+                imageInfo_itr = dataToCopy.imageInfoSet.erase(imageInfo_itr);
+            }
         }
     }
 }
 
-void TransferTask::_transferImageInfo(VkCommandBuffer vk_commandBuffer, Frame& frame, VkDeviceSize& offset, ImageInfo& imageInfo)
+void TransferTask::_transferImageInfo(VkCommandBuffer vk_commandBuffer, TransferBlock& frame, VkDeviceSize& offset, ImageInfo& imageInfo)
 {
-    CPU_INSTRUMENTATION_L1(instrumentation);
+    CPU_INSTRUMENTATION_L2(instrumentation);
 
-    Logger::Level level = Logger::LOGGER_DEBUG;
-    //level = Logger::LOGGER_INFO;
+    auto& data = imageInfo.imageView->image->data;
+
+    VkDeviceSize image_alignment = std::max(static_cast<VkDeviceSize>(data->stride()), static_cast<VkDeviceSize>(4));
+    offset = ((offset % image_alignment) == 0) ? offset : ((offset / image_alignment) + 1) * image_alignment;
 
     auto& imageStagingBuffer = frame.staging;
     auto& buffer_data = frame.buffer_data;
     char* ptr = reinterpret_cast<char*>(buffer_data) + offset;
 
-    auto& data = imageInfo.imageView->image->data;
     auto properties = data->properties;
     auto width = data->width();
     auto height = data->height();
     auto depth = data->depth();
-    auto mipmapOffsets = data->computeMipmapOffsets();
-    uint32_t mipLevels = vsg::computeNumMipMapLevels(data, imageInfo.sampler);
+
+    uint32_t mipLevels = imageInfo.imageView->image->mipLevels;
 
     auto source_offset = offset;
 
-    log(level, "ImageInfo needs copying ", data, ", mipLevels = ", mipLevels);
+    log(level, "  TransferTask::_transferImageInfo(..) ", this, ",ImageInfo needs copying ", data, ", mipLevels = ", mipLevels);
 
     // copy data.
     VkFormat sourceFormat = data->properties.format;
@@ -326,38 +334,118 @@ void TransferTask::_transferImageInfo(VkCommandBuffer vk_commandBuffer, Frame& f
     }
 
     // transfer data.
-    transferImageData(imageInfo.imageView, imageInfo.imageLayout, properties, width, height, depth, mipLevels, mipmapOffsets, imageStagingBuffer, source_offset, vk_commandBuffer, device);
+    transferImageData(imageInfo.imageView, imageInfo.imageLayout, properties, width, height, depth, mipLevels, imageStagingBuffer, source_offset, vk_commandBuffer, device);
 }
 
-VkResult TransferTask::transferDynamicData()
+TransferTask::TransferResult TransferTask::transferData(TransferMask transferMask)
 {
-    CPU_INSTRUMENTATION_L1_NC(instrumentation, "transferDynamicData", COLOR_RECORD);
+    log(level, "TransferTask::transferData(", transferMask, ")");
 
-    Logger::Level level = Logger::LOGGER_DEBUG;
-    //level = Logger::LOGGER_INFO;
+    TransferTask::TransferResult result;
+    if ((transferMask & TRANSFER_BEFORE_RECORD_TRAVERSAL) != 0) result = _transferData(_earlyDataToCopy);
+    if ((transferMask & TRANSFER_AFTER_RECORD_TRAVERSAL) != 0) result = _transferData(_lateDataToCopy);
+    return result;
+}
 
-    size_t frameIndex = index(0);
-    if (frameIndex > _frames.size()) return VK_SUCCESS;
+TransferTask::TransferResult TransferTask::_transferData(DataToCopy& dataToCopy)
+{
+    CPU_INSTRUMENTATION_L1_NC(instrumentation, "transferData", COLOR_RECORD);
 
-    VkDeviceSize totalSize = _dynamicDataTotalSize + _dynamicImageTotalSize;
-    if (totalSize == 0) return VK_SUCCESS;
+    std::scoped_lock<std::mutex> lock(_mutex);
+
+    log(level, "TransferTask::_transferData( ", dataToCopy.name, " ) ", this, ", frameIndex = ", dataToCopy.frameIndex);
 
     uint32_t deviceID = device->deviceID;
-    auto& frame = _frames[frameIndex];
+
+    // check to see if any copies are require.
+    if (!dataToCopy.requiresCopy(deviceID))
+    {
+        return TransferResult{VK_SUCCESS, {}};
+    }
+
+    //
+    // begin compute total data size
+    //
+    VkDeviceSize offset = 0;
+    VkDeviceSize alignment = 4;
+
+    for (const auto& imageInfo : dataToCopy.imageInfoSet)
+    {
+        auto data = imageInfo->imageView->image->data;
+
+        // adjust offset to make sure it fits with the stride();
+        VkDeviceSize image_alignment = std::max(static_cast<VkDeviceSize>(data->stride()), alignment);
+        offset = ((offset % image_alignment) == 0) ? offset : ((offset / image_alignment) + 1) * image_alignment;
+
+        VkFormat targetFormat = imageInfo->imageView->format;
+        auto targetTraits = getFormatTraits(targetFormat);
+        VkDeviceSize imageSize = (targetTraits.size > 0) ? targetTraits.size * data->valueCount() : data->dataSize();
+        log(level, "      ", data, ", data->dataSize() = ", data->dataSize(), ", imageSize = ", imageSize, " targetTraits.size = ", targetTraits.size, ", ", data->valueCount(), ", targetFormat = ", targetFormat);
+
+        VkDeviceSize endOfEntry = offset + imageSize;
+        offset = (/*alignment == 1 ||*/ (endOfEntry % alignment) == 0) ? endOfEntry : ((endOfEntry / alignment) + 1) * alignment;
+    }
+    dataToCopy.imageTotalSize = offset;
+
+    log(level, "    dataToCopy.imageTotalSize = ", dataToCopy.imageTotalSize);
+
+    offset = 0;
+    dataToCopy.dataTotalRegions = 0;
+    for (const auto& entry : dataToCopy.dataMap)
+    {
+        const auto& bufferInfos = entry.second;
+        for (const auto& offset_bufferInfo : bufferInfos)
+        {
+            const auto& bufferInfo = offset_bufferInfo.second;
+            VkDeviceSize endOfEntry = offset + bufferInfo->range;
+            offset = (/*alignment == 1 ||*/ (endOfEntry % alignment) == 0) ? endOfEntry : ((endOfEntry / alignment) + 1) * alignment;
+            ++dataToCopy.dataTotalRegions;
+        }
+    }
+    dataToCopy.dataTotalSize = offset;
+    log(level, "    dataToCopy.dataTotalSize = ", dataToCopy.dataTotalSize);
+
+    //
+    // end of compute size
+    //
+
+    VkDeviceSize totalSize = dataToCopy.dataTotalSize + dataToCopy.imageTotalSize;
+    if (totalSize == 0) return TransferResult{VK_SUCCESS, {}};
+
+    log(level, "    totalSize = ", totalSize);
+
+    auto& frame = *(dataToCopy.frames[dataToCopy.frameIndex]);
+    auto& fence = frame.fence;
     auto& staging = frame.staging;
     auto& commandBuffer = frame.transferCommandBuffer;
-    auto& semaphore = frame.transferCompleteSemaphore;
+    auto& newSignalSemaphore = dataToCopy.transferCompleteSemaphore;
+
     const auto& copyRegions = frame.copyRegions;
     auto& buffer_data = frame.buffer_data;
 
-    log(level, "TransferTask::record() ", _currentFrameIndex, ", _dynamicDataMap.size() ", _dynamicDataMap.size());
-    log(level, "   transferQueue = ", transferQueue);
-    log(level, "   staging = ", staging);
-    log(level, "   copyRegions.size() = ", copyRegions.size());
+    log(level, "    frameIndex = ", dataToCopy.frameIndex);
+    log(level, "    frame = ", &frame);
+    log(level, "    fence = ", fence);
+    log(level, "    transferQueue = ", transferQueue);
+    log(level, "    staging = ", staging);
+    log(level, "    dataToCopy.transferConsumerCompletedSemaphore = ", dataToCopy.transferConsumerCompletedSemaphore, ", ", dataToCopy.transferConsumerCompletedSemaphore ? dataToCopy.transferConsumerCompletedSemaphore->vk() : VK_NULL_HANDLE);
+    log(level, "    newSignalSemaphore = ", newSignalSemaphore, ", ", newSignalSemaphore ? newSignalSemaphore->vk() : VK_NULL_HANDLE);
+    log(level, "    copyRegions.size() = ", copyRegions.size());
+
+    if (frame.waitOnFence && fence)
+    {
+        uint64_t timeout = std::numeric_limits<uint64_t>::max();
+        if (VkResult result = fence->wait(timeout); result != VK_SUCCESS) return TransferResult{result, {}};
+        fence->resetFenceAndDependencies();
+    }
+    frame.waitOnFence = false;
+
+    // advance frameIndex
+    dataToCopy.frameIndex = (dataToCopy.frameIndex + 1) % dataToCopy.frames.size();
 
     if (!commandBuffer)
     {
-        auto cp = CommandPool::create(device, transferQueue->queueFamilyIndex());
+        auto cp = CommandPool::create(device, transferQueue->queueFamilyIndex(), VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT);
         commandBuffer = cp->allocate(VK_COMMAND_BUFFER_LEVEL_PRIMARY);
     }
     else
@@ -365,27 +453,41 @@ VkResult TransferTask::transferDynamicData()
         commandBuffer->reset();
     }
 
-    if (!semaphore)
+    if (!newSignalSemaphore)
     {
         // signal transfer submission has completed
-        semaphore = Semaphore::create(device, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+        newSignalSemaphore = Semaphore::create(device, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+        log(level, "    newSignalSemaphore created ", newSignalSemaphore, ", ", newSignalSemaphore->vk());
     }
+
+    if (!fence) fence = Fence::create(device);
 
     VkResult result = VK_SUCCESS;
 
     // allocate staging buffer if required
     if (!staging || staging->size < totalSize)
     {
+        if (totalSize < minimumStagingBufferSize)
+        {
+            totalSize = minimumStagingBufferSize;
+            log(level, "    Clamping totalSize to ", minimumStagingBufferSize);
+        }
+
+        VkDeviceSize previousSize = staging ? staging->size : 0;
+
         VkMemoryPropertyFlags stagingMemoryPropertiesFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
         staging = vsg::createBufferAndMemory(device, totalSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_SHARING_MODE_EXCLUSIVE, stagingMemoryPropertiesFlags);
 
         auto stagingMemory = staging->getDeviceMemory(deviceID);
         buffer_data = nullptr;
         result = stagingMemory->map(staging->getMemoryOffset(deviceID), staging->size, 0, &buffer_data);
-        if (result != VK_SUCCESS) return result;
+
+        log(level, "    TransferTask::transferData() frameIndex = ", dataToCopy.frameIndex, ", previousSize = ", previousSize, ", allocated staging buffer = ", staging, ", totalSize = ", totalSize, ", result = ", result);
+
+        if (result != VK_SUCCESS) return TransferResult{VK_SUCCESS, {}};
     }
 
-    log(level, "   totalSize = ", totalSize);
+    log(level, "    totalSize = ", totalSize);
 
     VkCommandBufferBeginInfo beginInfo = {};
     beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
@@ -395,13 +497,13 @@ VkResult TransferTask::transferDynamicData()
     VkCommandBuffer vk_commandBuffer = *commandBuffer;
     vkBeginCommandBuffer(vk_commandBuffer, &beginInfo);
 
-    VkDeviceSize offset = 0;
+    offset = 0;
     {
-        COMMAND_BUFFER_INSTRUMENTATION(instrumentation, *commandBuffer, "transferDynamicData", COLOR_GPU)
+        COMMAND_BUFFER_INSTRUMENTATION(instrumentation, *commandBuffer, "transferData", COLOR_GPU)
 
         // transfer the modified BufferInfo and ImageInfo
-        _transferBufferInfos(vk_commandBuffer, frame, offset);
-        _transferImageInfos(vk_commandBuffer, frame, offset);
+        _transferImageInfos(dataToCopy, vk_commandBuffer, frame, offset);
+        _transferBufferInfos(dataToCopy, vk_commandBuffer, frame, offset);
     }
 
     vkEndCommandBuffer(vk_commandBuffer);
@@ -413,57 +515,366 @@ VkResult TransferTask::transferDynamicData()
         VkSubmitInfo submitInfo = {};
         submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
 
-        // set up the vulkan wait sempahore
+        // set up vulkan wait semaphore
         std::vector<VkSemaphore> vk_waitSemaphores;
         std::vector<VkPipelineStageFlags> vk_waitStages;
-        if (waitSemaphores.empty())
+        if (dataToCopy.transferConsumerCompletedSemaphore)
         {
-            submitInfo.waitSemaphoreCount = 0;
-            submitInfo.pWaitSemaphores = nullptr;
-            submitInfo.pWaitDstStageMask = nullptr;
-            // info("TransferTask::transferDynamicData() ", this, ", _currentFrameIndex = ", _currentFrameIndex);
-        }
-        else
-        {
-            for (auto& waitSemaphore : waitSemaphores)
-            {
-                vk_waitSemaphores.emplace_back(*(waitSemaphore));
-                vk_waitStages.emplace_back(waitSemaphore->pipelineStageFlags());
-            }
+            vk_waitSemaphores.emplace_back(dataToCopy.transferConsumerCompletedSemaphore->vk());
+            vk_waitStages.emplace_back(dataToCopy.transferConsumerCompletedSemaphore->pipelineStageFlags());
 
-            submitInfo.waitSemaphoreCount = static_cast<uint32_t>(vk_waitSemaphores.size());
-            submitInfo.pWaitSemaphores = vk_waitSemaphores.data();
-            submitInfo.pWaitDstStageMask = vk_waitStages.data();
+            log(level, "TransferTask::_transferData( ", dataToCopy.name, " ) submit dataToCopy.transferConsumerCompletedSemaphore = ", dataToCopy.transferConsumerCompletedSemaphore);
         }
 
-        // set up the vulkan signal sempahore
+        // set up the vulkan signal semaphore
         std::vector<VkSemaphore> vk_signalSemaphores;
-        vk_signalSemaphores.push_back(*semaphore);
-        for (auto& ss : signalSemaphores)
-        {
-            vk_signalSemaphores.push_back(*ss);
-        }
 
+        vk_signalSemaphores.push_back(*newSignalSemaphore);
+
+        submitInfo.waitSemaphoreCount = static_cast<uint32_t>(vk_waitSemaphores.size());
+        submitInfo.pWaitSemaphores = vk_waitSemaphores.data();
+        submitInfo.pWaitDstStageMask = vk_waitStages.data();
         submitInfo.signalSemaphoreCount = static_cast<uint32_t>(vk_signalSemaphores.size());
         submitInfo.pSignalSemaphores = vk_signalSemaphores.data();
 
         submitInfo.commandBufferCount = 1;
         submitInfo.pCommandBuffers = &vk_commandBuffer;
 
-        result = transferQueue->submit(submitInfo);
+        log(level, "   TransferTask submitInfo.waitSemaphoreCount = ", submitInfo.waitSemaphoreCount);
+        log(level, "   TransferTask submitInfo.signalSemaphoreCount = ", submitInfo.signalSemaphoreCount);
 
-        waitSemaphores.clear();
+        result = transferQueue->submit(submitInfo, fence);
 
-        if (result != VK_SUCCESS) return result;
+        frame.waitOnFence = true;
 
-        currentTransferCompletedSemaphore = semaphore;
+        dataToCopy.transferConsumerCompletedSemaphore.reset();
+
+        if (result != VK_SUCCESS) return TransferResult{result, {}};
+
+        return TransferResult{VK_SUCCESS, newSignalSemaphore};
     }
     else
     {
         log(level, "Nothing to submit");
+        return TransferResult{VK_SUCCESS, {}};
+    }
+}
 
-        waitSemaphores.clear();
+////////////////////////////////////////////////////////////////////////////////////////////////////
+//
+// vsg::transferImageData(..)
+//
+void vsg::transferImageData(ref_ptr<ImageView> imageView, VkImageLayout targetImageLayout, Data::Properties properties, uint32_t width, uint32_t height, uint32_t depth, uint32_t mipLevels, ref_ptr<Buffer> stagingBuffer, VkDeviceSize stagingBufferOffset, VkCommandBuffer commandBuffer, vsg::Device* device)
+{
+    auto image = imageView->image;
+    if (!image) return;
+
+    auto data = image->data;
+    if (!data) return;
+
+    auto vk_image = image->vk(device->deviceID);
+    auto aspectMask = imageView->subresourceRange.aspectMask;
+
+    // Stage which the associated image will be used, such as set by DescriptorSetLayoutBinding::stageFlags
+    // Further info:
+    //     https://docs.vulkan.org/refpages/latest/refpages/source/VkPipelineStageFlags.html
+    //     https://registry.khronos.org/VulkanSC/specs/1.0-extensions/man/html/VkDescriptorSetLayoutBinding.html
+    VkPipelineStageFlags dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+
+    uint32_t faceWidth = width;
+    uint32_t faceHeight = height;
+    uint32_t faceDepth = depth;
+    uint32_t arrayLayers = 1;
+
+    //switch(properties.imageViewType)
+    switch (imageView->viewType)
+    {
+    case (VK_IMAGE_VIEW_TYPE_CUBE):
+        arrayLayers = faceDepth;
+        faceDepth = 1;
+        break;
+    case (VK_IMAGE_VIEW_TYPE_1D_ARRAY):
+        arrayLayers = faceHeight * faceDepth;
+        faceHeight = 1;
+        faceDepth = 1;
+        break;
+    case (VK_IMAGE_VIEW_TYPE_2D_ARRAY):
+        arrayLayers = faceDepth;
+        faceDepth = 1;
+        break;
+    case (VK_IMAGE_VIEW_TYPE_CUBE_ARRAY):
+        arrayLayers = faceDepth;
+        faceDepth = 1;
+        break;
+    default:
+        break;
     }
 
-    return VK_SUCCESS;
+    uint32_t destWidth = faceWidth * properties.blockWidth;
+    uint32_t destHeight = faceHeight * properties.blockHeight;
+    uint32_t destDepth = faceDepth * properties.blockDepth;
+
+    const auto valueSize = properties.stride; // data->valueSize();
+
+    uint32_t data_mipLevels = static_cast<uint32_t>(data->properties.mipLevels);
+
+    auto mipmapData = data->getMipmapLayout();
+    if (mipmapData)
+    {
+        const auto& mipmap0 = mipmapData->at(0);
+        destWidth = mipmap0.x;
+        destHeight = mipmap0.y;
+        destDepth = mipmap0.z;
+
+        if (mipmapData->size() > 1)
+        {
+            data_mipLevels = static_cast<uint32_t>(mipmapData->size());
+        }
+    }
+
+    bool useDataMipmaps = mipLevels > 1 && data_mipLevels > 1;
+    bool generateMipmaps = (mipLevels > 1) && !useDataMipmaps;
+
+    if (useDataMipmaps) mipLevels = std::min(mipLevels, data_mipLevels);
+
+    // vsg::info("vsg::transferImageData() data = ", data, ", data->properties.mipLevels = ", int(data->properties.mipLevels), ", data_mipLevels = ", data_mipLevels, " mipLevels = ", mipLevels, ", mipmapData = ", mipmapData, ", generateMipmaps = ", generateMipmaps);
+
+    if (generateMipmaps)
+    {
+        VkFormatProperties props;
+        vkGetPhysicalDeviceFormatProperties(*(device->getPhysicalDevice()), properties.format, &props);
+        const bool isBlitPossible = (props.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT) > 0;
+
+        if (!isBlitPossible)
+        {
+            generateMipmaps = false;
+        }
+    }
+
+    // transfer the data.
+    VkImageMemoryBarrier preCopyBarrier = {};
+    preCopyBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    preCopyBarrier.srcAccessMask = 0;
+    preCopyBarrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    preCopyBarrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    preCopyBarrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    preCopyBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    preCopyBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    preCopyBarrier.image = vk_image;
+    preCopyBarrier.subresourceRange.aspectMask = aspectMask;
+    preCopyBarrier.subresourceRange.baseArrayLayer = 0;
+    preCopyBarrier.subresourceRange.layerCount = arrayLayers;
+    preCopyBarrier.subresourceRange.levelCount = mipLevels;
+    preCopyBarrier.subresourceRange.baseMipLevel = 0;
+
+    vkCmdPipelineBarrier(commandBuffer,
+                         VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                         0, nullptr,
+                         0, nullptr,
+                         1, &preCopyBarrier);
+
+    std::vector<VkBufferImageCopy> regions;
+
+    if (useDataMipmaps)
+    {
+        if (mipmapData)
+        {
+            regions.resize(mipLevels * arrayLayers);
+
+            // mipmap.x/y/z are texel sizes. Compressed formats store whole blocks,
+            // so convert texel dimensions to block counts using integer ceil division.
+            auto ceilDiv = [](uint32_t value, uint32_t divisor) { return (value + divisor - 1) / divisor; };
+
+            auto mipmapItr = mipmapData->begin();
+            for (uint32_t mipLevel = 0; mipLevel < mipLevels; ++mipLevel)
+            {
+                const auto& mipmap = (*mipmapItr++);
+
+                // faceSize = bytes per layer at this mip.
+                const size_t faceSize = static_cast<size_t>(valueSize) *
+                                        ceilDiv(mipmap.x, properties.blockWidth) *
+                                        ceilDiv(mipmap.y, properties.blockHeight) *
+                                        ceilDiv(mipmap.z, properties.blockDepth);
+
+                for (uint32_t face = 0; face < arrayLayers; ++face)
+                {
+                    auto& region = regions[mipLevel * arrayLayers + face];
+                    region.bufferOffset = stagingBufferOffset + mipmap.w + face * faceSize;
+                    region.bufferRowLength = 0;
+                    region.bufferImageHeight = 0;
+                    region.imageSubresource.aspectMask = aspectMask;
+                    region.imageSubresource.mipLevel = mipLevel;
+                    region.imageSubresource.baseArrayLayer = face;
+                    region.imageSubresource.layerCount = 1;
+                    region.imageOffset = {0, 0, 0};
+                    region.imageExtent = {mipmap.x, mipmap.y, mipmap.z};
+                }
+            }
+        }
+        else
+        {
+            regions.resize(mipLevels * arrayLayers);
+
+            size_t offset = 0u;
+            uint32_t mipWidth = destWidth;
+            uint32_t mipHeight = destHeight;
+            uint32_t mipDepth = destDepth;
+
+            for (uint32_t mipLevel = 0; mipLevel < mipLevels; ++mipLevel)
+            {
+                const size_t faceSize = static_cast<size_t>(faceWidth * faceHeight * faceDepth * valueSize);
+
+                for (uint32_t face = 0; face < arrayLayers; ++face)
+                {
+                    auto& region = regions[mipLevel * arrayLayers + face];
+                    region.bufferOffset = stagingBufferOffset + offset;
+                    region.bufferRowLength = 0;
+                    region.bufferImageHeight = 0;
+                    region.imageSubresource.aspectMask = aspectMask;
+                    region.imageSubresource.mipLevel = mipLevel;
+                    region.imageSubresource.baseArrayLayer = face;
+                    region.imageSubresource.layerCount = 1;
+                    region.imageOffset = {0, 0, 0};
+                    region.imageExtent = {mipWidth, mipHeight, mipDepth};
+
+                    offset += faceSize;
+                }
+
+                if (mipWidth > 1) mipWidth /= 2;
+                if (mipHeight > 1) mipHeight /= 2;
+                if (mipDepth > 1) mipDepth /= 2;
+                if (faceWidth > 1) faceWidth /= 2;
+                if (faceHeight > 1) faceHeight /= 2;
+                if (faceDepth > 1) faceDepth /= 2;
+            }
+        }
+    }
+    else
+    {
+        regions.resize(arrayLayers);
+
+        const size_t faceSize = static_cast<size_t>(faceWidth * faceHeight * faceDepth * valueSize);
+        for (auto face = 0u; face < arrayLayers; face++)
+        {
+            auto& region = regions[face];
+            region.bufferOffset = stagingBufferOffset + face * faceSize;
+            region.bufferRowLength = 0;
+            region.bufferImageHeight = 0;
+            region.imageSubresource.aspectMask = aspectMask;
+            region.imageSubresource.mipLevel = 0;
+            region.imageSubresource.baseArrayLayer = face;
+            region.imageSubresource.layerCount = 1;
+            region.imageOffset = {0, 0, 0};
+            region.imageExtent = {destWidth, destHeight, destDepth};
+        }
+    }
+
+    vkCmdCopyBufferToImage(commandBuffer, stagingBuffer->vk(device->deviceID), vk_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                           static_cast<uint32_t>(regions.size()), regions.data());
+
+    if (generateMipmaps)
+    {
+        VkImageMemoryBarrier barrier = {};
+        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        barrier.image = vk_image;
+        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.subresourceRange.aspectMask = aspectMask;
+        barrier.subresourceRange.baseArrayLayer = 0;
+        barrier.subresourceRange.layerCount = arrayLayers;
+        barrier.subresourceRange.levelCount = 1;
+
+        int32_t mipWidth = destWidth;
+        int32_t mipHeight = destHeight;
+        int32_t mipDepth = destDepth;
+
+        for (uint32_t i = 1; i < mipLevels; ++i)
+        {
+            barrier.subresourceRange.baseMipLevel = i - 1;
+            barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+
+            vkCmdPipelineBarrier(commandBuffer,
+                                 VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                                 0, nullptr,
+                                 0, nullptr,
+                                 1, &barrier);
+
+            int32_t nextWidth = (mipWidth > 1) ? (mipWidth) / 2 : 1;
+            int32_t nextHeight = (mipHeight > 1) ? (mipHeight) / 2 : 1;
+            int32_t nextDepth = (mipDepth > 1) ? (mipDepth) / 2 : 1;
+
+            VkImageBlit blit;
+            blit.srcOffsets[0] = {0, 0, 0};
+            blit.srcOffsets[1] = {mipWidth, mipHeight, mipDepth};
+            blit.srcSubresource.aspectMask = aspectMask;
+            blit.srcSubresource.mipLevel = i - 1;
+            blit.srcSubresource.baseArrayLayer = 0;
+            blit.srcSubresource.layerCount = arrayLayers;
+            blit.dstOffsets[0] = {0, 0, 0};
+            blit.dstOffsets[1] = {nextWidth, nextHeight, nextDepth};
+            blit.dstSubresource.aspectMask = aspectMask;
+            blit.dstSubresource.mipLevel = i;
+            blit.dstSubresource.baseArrayLayer = 0;
+            blit.dstSubresource.layerCount = arrayLayers;
+
+            vkCmdBlitImage(commandBuffer,
+                           vk_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           vk_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                           1, &blit,
+                           VK_FILTER_LINEAR);
+
+            barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            barrier.newLayout = targetImageLayout;
+            barrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+            barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+
+            vkCmdPipelineBarrier(commandBuffer,
+                                 VK_PIPELINE_STAGE_TRANSFER_BIT, dstStageMask, 0,
+                                 0, nullptr,
+                                 0, nullptr,
+                                 1, &barrier);
+
+            mipWidth = nextWidth;
+            mipHeight = nextHeight;
+            mipDepth = nextDepth;
+        }
+
+        barrier.subresourceRange.baseMipLevel = mipLevels - 1;
+        barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        barrier.newLayout = targetImageLayout;
+        barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+
+        vkCmdPipelineBarrier(commandBuffer,
+                             VK_PIPELINE_STAGE_TRANSFER_BIT, dstStageMask, 0,
+                             0, nullptr,
+                             0, nullptr,
+                             1, &barrier);
+    }
+    else
+    {
+        VkImageMemoryBarrier postCopyBarrier = {};
+        postCopyBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        postCopyBarrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        postCopyBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        postCopyBarrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        postCopyBarrier.newLayout = targetImageLayout;
+        postCopyBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        postCopyBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        postCopyBarrier.image = vk_image;
+        postCopyBarrier.subresourceRange.aspectMask = aspectMask;
+        postCopyBarrier.subresourceRange.baseArrayLayer = 0;
+        postCopyBarrier.subresourceRange.layerCount = arrayLayers;
+        postCopyBarrier.subresourceRange.levelCount = mipLevels;
+        postCopyBarrier.subresourceRange.baseMipLevel = 0;
+
+        vkCmdPipelineBarrier(commandBuffer,
+                             VK_PIPELINE_STAGE_TRANSFER_BIT, dstStageMask, 0,
+                             0, nullptr,
+                             0, nullptr,
+                             1, &postCopyBarrier);
+    }
 }

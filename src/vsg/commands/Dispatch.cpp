@@ -11,7 +11,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 </editor-fold> */
 
 #include <vsg/commands/Dispatch.h>
-#include <vsg/io/Options.h>
 
 using namespace vsg;
 
@@ -31,4 +30,9 @@ void Dispatch::write(Output& output) const
     output.write("groupCountX", groupCountX);
     output.write("groupCountY", groupCountY);
     output.write("groupCountZ", groupCountZ);
+}
+
+void Dispatch::record(CommandBuffer& commandBuffer) const
+{
+    vkCmdDispatch(commandBuffer, groupCountX, groupCountY, groupCountZ);
 }

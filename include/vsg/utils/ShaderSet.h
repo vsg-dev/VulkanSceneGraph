@@ -16,7 +16,9 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include <vsg/state/ArrayState.h>
 #include <vsg/state/GraphicsPipeline.h>
 #include <vsg/state/Sampler.h>
+#include <vsg/state/ShaderModule.h>
 #include <vsg/state/ShaderStage.h>
+#include <vsg/utils/CoordinateSpace.h>
 
 namespace vsg
 {
@@ -27,6 +29,7 @@ namespace vsg
         std::string define;
         uint32_t location = 0;
         VkFormat format = VK_FORMAT_UNDEFINED;
+        CoordinateSpace coordinateSpace = CoordinateSpace::NO_PREFERENCE;
         ref_ptr<Data> data;
 
         int compare(const AttributeBinding& rhs) const;
@@ -44,6 +47,7 @@ namespace vsg
         VkDescriptorType descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         uint32_t descriptorCount = 0;
         VkShaderStageFlags stageFlags = 0;
+        CoordinateSpace coordinateSpace = CoordinateSpace::NO_PREFERENCE;
         ref_ptr<Data> data;
 
         int compare(const DescriptorBinding& rhs) const;
@@ -74,7 +78,7 @@ namespace vsg
     /// Base class for specifying custom DescriptorSetLayout and StateCommand
     struct VSG_DECLSPEC CustomDescriptorSetBinding : public Inherit<Object, CustomDescriptorSetBinding>
     {
-        CustomDescriptorSetBinding(uint32_t in_set = 0);
+        explicit CustomDescriptorSetBinding(uint32_t in_set = 0);
 
         uint32_t set = 0;
 
@@ -92,7 +96,7 @@ namespace vsg
     /// Custom state binding class for providing the DescriptorSetLayout and StateCommand required to pass view dependent data, lights/shadows etc., to shaders
     struct VSG_DECLSPEC ViewDependentStateBinding : public Inherit<CustomDescriptorSetBinding, ViewDependentStateBinding>
     {
-        ViewDependentStateBinding(uint32_t in_set = 0);
+        explicit ViewDependentStateBinding(uint32_t in_set = 0);
 
         int compare(const Object& rhs) const override;
 
@@ -125,6 +129,19 @@ namespace vsg
         GraphicsPipelineStates defaultGraphicsPipelineStates;
         std::vector<ref_ptr<CustomDescriptorSetBinding>> customDescriptorSetBindings;
 
+        /// Hints mask for scene graph builders for what ShaderSet prefers/requires.
+        enum GeometryHints
+        {
+            NO_PREFERENCE = 0,
+            GEOMETRY = 1 << 0,
+            VERTEXDRAW = 1 << 1,
+            VERTEXINDEXDRAW = 1 << 2,
+            DRAWMESHTASKS = 1 << 3,
+            MESHLETS = 1 << 4
+        };
+
+        int geometryHints = GeometryHints::NO_PREFERENCE;
+
         ref_ptr<ShaderCompileSettings> defaultShaderHints;
         /// variants of the rootShaderModule compiled for different combinations of ShaderCompileSettings
         std::map<ref_ptr<ShaderCompileSettings>, ShaderStages, DereferenceLess> variants;
@@ -133,10 +150,10 @@ namespace vsg
         std::mutex mutex;
 
         /// add an attribute binding, Not thread safe, should only be called when initially setting up the ShaderSet
-        void addAttributeBinding(const std::string& name, const std::string& define, uint32_t location, VkFormat format, ref_ptr<Data> data);
+        void addAttributeBinding(const std::string& name, const std::string& define, uint32_t location, VkFormat format, ref_ptr<Data> data, CoordinateSpace coordinateSpace = CoordinateSpace::NO_PREFERENCE);
 
         /// add an uniform binding. Not thread safe, should only be called when initially setting up the ShaderSet
-        void addDescriptorBinding(const std::string& name, const std::string& define, uint32_t set, uint32_t binding, VkDescriptorType descriptorType, uint32_t descriptorCount, VkShaderStageFlags stageFlags, ref_ptr<Data> data);
+        void addDescriptorBinding(const std::string& name, const std::string& define, uint32_t set, uint32_t binding, VkDescriptorType descriptorType, uint32_t descriptorCount, VkShaderStageFlags stageFlags, ref_ptr<Data> data, CoordinateSpace coordinateSpace = CoordinateSpace::NO_PREFERENCE);
 
         [[deprecated("use addDescriptorBinding(..)")]] void addUniformBinding(const std::string& name, const std::string& define, uint32_t set, uint32_t binding, VkDescriptorType descriptorType, uint32_t descriptorCount, VkShaderStageFlags stageFlags, ref_ptr<Data> data) { addDescriptorBinding(name, define, set, binding, descriptorType, descriptorCount, stageFlags, data); }
 
@@ -160,7 +177,7 @@ namespace vsg
         [[deprecated("use getDescriptorBinding(..)")]] const DescriptorBinding& getUnifomrBinding(const std::string& name) const { return getDescriptorBinding(name); }
 
         /// get the first ArrayState that has matches with defines in the specified list of defines.
-        ref_ptr<ArrayState> getSuitableArrayState(const std::set<std::string>& defines) const;
+        ref_ptr<ArrayState> getSuitableArrayState(const DefineMap& defines) const;
 
         /// get the ShaderStages variant that uses specified ShaderCompileSettings.
         ShaderStages getShaderStages(ref_ptr<ShaderCompileSettings> scs = {});
@@ -169,23 +186,23 @@ namespace vsg
         std::pair<uint32_t, uint32_t> descriptorSetRange() const;
 
         /// return true of specified descriptor set layout is compatible with what is required for this ShaderSet
-        virtual bool compatibleDescriptorSetLayout(const DescriptorSetLayout& dsl, const std::set<std::string>& defines, uint32_t set) const;
+        virtual bool compatibleDescriptorSetLayout(const DescriptorSetLayout& dsl, const DefineMap& defines, uint32_t set) const;
 
         /// create the descriptor set layout.
-        virtual ref_ptr<DescriptorSetLayout> createDescriptorSetLayout(const std::set<std::string>& defines, uint32_t set) const;
+        virtual ref_ptr<DescriptorSetLayout> createDescriptorSetLayout(const DefineMap& defines, uint32_t set) const;
 
-        /// return true of specified pipline layout is compatible with what is required for this ShaderSet
-        virtual bool compatiblePipelineLayout(const PipelineLayout& layout, const std::set<std::string>& defines) const;
+        /// return true of specified pipeline layout is compatible with what is required for this ShaderSet
+        virtual bool compatiblePipelineLayout(const PipelineLayout& layout, const DefineMap& defines) const;
 
         /// create the pipeline layout for all descriptor sets enabled by specified defines or required by default.
-        inline ref_ptr<PipelineLayout> createPipelineLayout(const std::set<std::string>& defines) { return createPipelineLayout(defines, descriptorSetRange()); }
+        inline ref_ptr<PipelineLayout> createPipelineLayout(const DefineMap& defines) { return createPipelineLayout(defines, descriptorSetRange()); }
 
         /// create pipeline layout for specified range <minimum_set, maximum_set+1> of descriptor sets that are enabled by specified defines or required by default.
         ///
         /// Note: the underlying Vulkan call vkCreatePipelineLayout assumes that the array of
         /// descriptor sets starts with set 0. Therefore the minimum_set argument should be 0 unless
         /// you really know what you're doing.
-        virtual ref_ptr<PipelineLayout> createPipelineLayout(const std::set<std::string>& defines, std::pair<uint32_t, uint32_t> range) const;
+        virtual ref_ptr<PipelineLayout> createPipelineLayout(const DefineMap& defines, std::pair<uint32_t, uint32_t> range) const;
 
         int compare(const Object& rhs) const override;
 
@@ -193,7 +210,7 @@ namespace vsg
         void write(Output& output) const override;
 
     protected:
-        virtual ~ShaderSet();
+        ~ShaderSet() override;
 
         AttributeBinding _nullAttributeBinding;
         DescriptorBinding _nullDescriptorBinding;

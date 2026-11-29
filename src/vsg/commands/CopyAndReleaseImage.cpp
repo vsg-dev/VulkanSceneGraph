@@ -10,11 +10,11 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 </editor-fold> */
 
+#include <vsg/app/TransferTask.h>
 #include <vsg/commands/CopyAndReleaseImage.h>
 #include <vsg/commands/PipelineBarrier.h>
 #include <vsg/io/Logger.h>
-#include <vsg/io/Options.h>
-#include <vsg/vk/CommandBuffer.h>
+#include <vsg/utils/Instrumentation.h>
 
 using namespace vsg;
 
@@ -38,7 +38,6 @@ CopyAndReleaseImage::CopyData::CopyData(ref_ptr<BufferInfo> src, ref_ptr<ImageIn
         width = source->data->width();
         height = source->data->height();
         depth = source->data->depth();
-        mipmapOffsets = source->data->computeMipmapOffsets();
     }
 }
 
@@ -166,7 +165,7 @@ void CopyAndReleaseImage::_copyDirectly(ref_ptr<Data> data, ref_ptr<ImageInfo> d
 
 void CopyAndReleaseImage::CopyData::record(CommandBuffer& commandBuffer) const
 {
-    transferImageData(destination->imageView, destination->imageLayout, layout, width, height, depth, mipLevels, mipmapOffsets, source->buffer, source->offset, commandBuffer.vk(), commandBuffer.getDevice());
+    transferImageData(destination->imageView, destination->imageLayout, layout, width, height, depth, mipLevels, source->buffer, source->offset, commandBuffer.vk(), commandBuffer.getDevice());
 }
 
 void CopyAndReleaseImage::record(CommandBuffer& commandBuffer) const
@@ -177,7 +176,7 @@ void CopyAndReleaseImage::record(CommandBuffer& commandBuffer) const
 
     _readyToClear.swap(_completed);
 
-    for (auto& copyData : _pending)
+    for (const auto& copyData : _pending)
     {
         copyData.record(commandBuffer);
     }

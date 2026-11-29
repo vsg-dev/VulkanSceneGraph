@@ -12,7 +12,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 #include <vsg/app/View.h>
 #include <vsg/io/Logger.h>
-#include <vsg/io/Options.h>
 #include <vsg/nodes/StateGroup.h>
 #include <vsg/state/ViewDependentState.h>
 #include <vsg/utils/GraphicsPipelineConfigurator.h>
@@ -79,9 +78,9 @@ struct AssignGraphicsPipelineStates : public vsg::Visitor
         vertexInputState = VertexInputState::create(ias);
         config->pipelineStates.push_back(vertexInputState);
     }
-    void apply(vsg::ViewportState& ias) override
+    void apply(vsg::ViewportState& vs) override
     {
-        viewportState = ViewportState::create(ias);
+        viewportState = ViewportState::create(vs);
         config->pipelineStates.push_back(viewportState);
     }
 };
@@ -95,12 +94,23 @@ DescriptorConfigurator::DescriptorConfigurator(ref_ptr<ShaderSet> in_shaderSet) 
 {
 }
 
+DescriptorConfigurator::DescriptorConfigurator(const DescriptorConfigurator& rhs, const CopyOp& copyop) :
+    Inherit(rhs, copyop),
+    shaderSet(rhs.shaderSet),
+    blending(rhs.blending),
+    two_sided(rhs.two_sided),
+    assigned(rhs.assigned),
+    defines(rhs.defines),
+    descriptorSets(rhs.descriptorSets)
+{
+}
+
 int DescriptorConfigurator::compare(const Object& rhs_object) const
 {
     int result = Object::compare(rhs_object);
     if (result != 0) return result;
 
-    auto& rhs = static_cast<decltype(*this)>(rhs_object);
+    const auto& rhs = static_cast<decltype(*this)>(rhs_object);
 
     if ((result = compare_pointer(shaderSet, rhs.shaderSet))) return result;
     if ((result = compare_value(blending, rhs.blending))) return result;
@@ -144,9 +154,23 @@ bool DescriptorConfigurator::assignTexture(const std::string& name, ref_ptr<Data
         if (!textureBinding.define.empty()) defines.insert(textureBinding.define);
         if (!sampler) sampler = Sampler::create();
 
+        if (textureData)
+        {
+            if (textureBinding.coordinateSpace == vsg::CoordinateSpace::sRGB)
+                textureData->properties.format = vsg::uNorm_to_sRGB(textureData->properties.format);
+            else if (textureBinding.coordinateSpace == vsg::CoordinateSpace::LINEAR)
+                textureData->properties.format = vsg::sRGB_to_uNorm(textureData->properties.format);
+        }
+
+        auto descriptorImage = DescriptorImage::create(sampler, textureData ? textureData : textureBinding.data, textureBinding.binding, dstArrayElement, textureBinding.descriptorType);
+
+        for (auto& imageInfo : descriptorImage->imageInfoList)
+        {
+            imageInfo->computeNumMipMapLevels();
+        }
+
         // create texture image and associated DescriptorSets and binding
-        return assignDescriptor(textureBinding.set, textureBinding.binding, textureBinding.descriptorType, textureBinding.descriptorCount, textureBinding.stageFlags,
-                                DescriptorImage::create(sampler, textureData ? textureData : textureBinding.data, textureBinding.binding, dstArrayElement, textureBinding.descriptorType));
+        return assignDescriptor(textureBinding.set, textureBinding.binding, textureBinding.descriptorType, textureBinding.descriptorCount, textureBinding.stageFlags, descriptorImage);
     }
     return false;
 }
@@ -160,9 +184,30 @@ bool DescriptorConfigurator::assignTexture(const std::string& name, const ImageI
         // set up bindings
         if (!textureBinding.define.empty()) defines.insert(textureBinding.define);
 
+        for (const auto& imageInfo : imageInfoList)
+        {
+            if (imageInfo->imageView && imageInfo->imageView->image)
+            {
+                auto textureData = imageInfo->imageView->image->data;
+                if (textureData)
+                {
+                    if (textureBinding.coordinateSpace == vsg::CoordinateSpace::sRGB)
+                        textureData->properties.format = vsg::uNorm_to_sRGB(textureData->properties.format);
+                    else if (textureBinding.coordinateSpace == vsg::CoordinateSpace::LINEAR)
+                        textureData->properties.format = vsg::sRGB_to_uNorm(textureData->properties.format);
+                }
+            }
+        }
+
+        auto descriptorImage = DescriptorImage::create(imageInfoList, textureBinding.binding, dstArrayElement, textureBinding.descriptorType);
+
+        for (auto& imageInfo : descriptorImage->imageInfoList)
+        {
+            imageInfo->computeNumMipMapLevels();
+        }
+
         // create texture image and associated DescriptorSets and binding
-        return assignDescriptor(textureBinding.set, textureBinding.binding, textureBinding.descriptorType, textureBinding.descriptorCount, textureBinding.stageFlags,
-                                DescriptorImage::create(imageInfoList, textureBinding.binding, dstArrayElement, textureBinding.descriptorType));
+        return assignDescriptor(textureBinding.set, textureBinding.binding, textureBinding.descriptorType, textureBinding.descriptorCount, textureBinding.stageFlags, descriptorImage);
     }
     return false;
 }
@@ -229,6 +274,14 @@ bool DescriptorConfigurator::assignDescriptor(uint32_t set, uint32_t binding, Vk
         ds->setLayout = DescriptorSetLayout::create();
     }
 
+    for (const auto& layout_binding : ds->setLayout->bindings)
+    {
+        if (layout_binding.binding == binding)
+        {
+            return false;
+        }
+    }
+
     ds->descriptors.push_back(descriptor);
 
     auto& descriptorBindings = ds->setLayout->bindings;
@@ -252,7 +305,7 @@ bool DescriptorConfigurator::assignDefaults(const std::set<uint32_t>& inheritedS
             if (descriptorBinding.define.empty() && assigned.count(descriptorBinding.name) == 0)
             {
                 bool set_matched = false;
-                for (auto& cds : shaderSet->customDescriptorSetBindings)
+                for (const auto& cds : shaderSet->customDescriptorSetBindings)
                 {
                     if (cds->set == descriptorBinding.set)
                     {
@@ -305,12 +358,24 @@ ArrayConfigurator::ArrayConfigurator(ref_ptr<ShaderSet> in_shaderSet) :
 {
 }
 
+ArrayConfigurator::ArrayConfigurator(const ArrayConfigurator& rhs, const CopyOp& copyop) :
+    Inherit(rhs, copyop),
+    shaderSet(rhs.shaderSet),
+    baseAttributeBinding(rhs.baseAttributeBinding),
+    assigned(rhs.assigned),
+    defines(rhs.defines),
+    vertexBindingDescriptions(rhs.vertexBindingDescriptions),
+    vertexAttributeDescriptions(rhs.vertexAttributeDescriptions),
+    arrays(rhs.arrays)
+{
+}
+
 int ArrayConfigurator::compare(const Object& rhs_object) const
 {
     int result = Object::compare(rhs_object);
     if (result != 0) return result;
 
-    auto& rhs = static_cast<decltype(*this)>(rhs_object);
+    const auto& rhs = static_cast<decltype(*this)>(rhs_object);
 
     if ((result = compare_pointer(shaderSet, rhs.shaderSet))) return result;
     if ((result = compare_value(baseAttributeBinding, rhs.baseAttributeBinding))) return result;
@@ -393,6 +458,8 @@ void GraphicsPipelineConfigurator::reset()
     shaderHints->defines.clear();
     if (descriptorConfigurator) descriptorConfigurator->reset();
 
+    vertexInputRates.clear();
+
     _assignShaderSetSettings();
 }
 
@@ -422,8 +489,7 @@ struct SetPipelineStates : public Visitor
 
 bool GraphicsPipelineConfigurator::enableArray(const std::string& name, VkVertexInputRate vertexInputRate, uint32_t stride, VkFormat format)
 {
-    auto& attributeBinding = shaderSet->getAttributeBinding(name);
-    if (attributeBinding)
+    if (auto& attributeBinding = shaderSet->getAttributeBinding(name))
     {
         if (!attributeBinding.define.empty()) shaderHints->defines.insert(attributeBinding.define);
 
@@ -431,25 +497,43 @@ bool GraphicsPipelineConfigurator::enableArray(const std::string& name, VkVertex
         accept(setVertexAttributeState);
         return true;
     }
+
+    if (const auto& descriptorBinding = shaderSet->getDescriptorBinding(name))
+    {
+        enableDescriptor(name);
+        vertexInputRates[descriptorBinding.binding] = vertexInputRate;
+    }
+
     return false;
 }
 
 bool GraphicsPipelineConfigurator::enableTexture(const std::string& name)
 {
     if (!descriptorConfigurator) descriptorConfigurator = DescriptorConfigurator::create(shaderSet);
-    return descriptorConfigurator->enableTexture(name);
+    if (descriptorConfigurator->enableTexture(name))
+    {
+        shaderHints->defines.insert(descriptorConfigurator->defines);
+        return true;
+    }
+    else
+        return false;
 }
 
 bool GraphicsPipelineConfigurator::enableDescriptor(const std::string& name)
 {
     if (!descriptorConfigurator) descriptorConfigurator = DescriptorConfigurator::create(shaderSet);
-    return descriptorConfigurator->enableDescriptor(name);
+    if (descriptorConfigurator->enableDescriptor(name))
+    {
+        shaderHints->defines.insert(descriptorConfigurator->defines);
+        return true;
+    }
+    else
+        return false;
 }
 
 bool GraphicsPipelineConfigurator::assignArray(DataList& arrays, const std::string& name, VkVertexInputRate vertexInputRate, ref_ptr<Data> array)
 {
-    const auto& attributeBinding = shaderSet->getAttributeBinding(name);
-    if (attributeBinding)
+    if (const auto& attributeBinding = shaderSet->getAttributeBinding(name))
     {
         if (!attributeBinding.define.empty()) shaderHints->defines.insert(attributeBinding.define);
 
@@ -461,6 +545,13 @@ bool GraphicsPipelineConfigurator::assignArray(DataList& arrays, const std::stri
         arrays.push_back(array);
         return true;
     }
+
+    if (const auto& descriptorBinding = shaderSet->getDescriptorBinding(name))
+    {
+        assignDescriptor(name, array, 0);
+        vertexInputRates[descriptorBinding.binding] = vertexInputRate;
+    }
+
     return false;
 }
 
@@ -493,16 +584,14 @@ int GraphicsPipelineConfigurator::compare(const Object& rhs_object) const
     int result = Object::compare(rhs_object);
     if (result != 0) return result;
 
-    auto& rhs = static_cast<decltype(*this)>(rhs_object);
+    const auto& rhs = static_cast<decltype(*this)>(rhs_object);
 
     if ((result = compare_pointer_container(pipelineStates, rhs.pipelineStates))) return result;
 
     if ((result = compare_value(subpass, rhs.subpass))) return result;
     if ((result = compare_value(baseAttributeBinding, rhs.baseAttributeBinding))) return result;
     if ((result = compare_pointer(shaderSet, rhs.shaderSet))) return result;
-
     if ((result = compare_pointer(shaderHints, rhs.shaderHints))) return result;
-    if ((result = compare_pointer_container(inheritedState, rhs.inheritedState))) return result;
 
     return compare_pointer(descriptorConfigurator, rhs.descriptorConfigurator);
 }
@@ -578,7 +667,23 @@ void GraphicsPipelineConfigurator::_assignInheritedSets()
 
 void GraphicsPipelineConfigurator::init()
 {
-    // if (!descriptorConfigurator) descriptorConfigurator = DescriptorConfigurator::create(shaderSet);
+    if (!vertexInputRates.empty())
+    {
+        if (const auto& descriptorBinding = shaderSet->getDescriptorBinding("vertexInputRates"))
+        {
+            auto vir = vsg::uintArray::create(vertexInputRates.rbegin()->first + 1, 0);
+            for (auto [binding, rate] : vertexInputRates)
+            {
+                vir->set(binding, rate);
+            }
+
+            assignDescriptor(descriptorBinding.name, vir, 0);
+        }
+        else
+        {
+            vsg::warn("GraphicsPipelineConfigurator::init() - missing DescriptorBinding for vertexInputRates.");
+        }
+    }
 
     _assignInheritedSets();
 
@@ -586,7 +691,7 @@ void GraphicsPipelineConfigurator::init()
     {
         descriptorConfigurator->assignDefaults(inheritedSets);
 
-        shaderHints->defines.insert(descriptorConfigurator->defines.begin(), descriptorConfigurator->defines.end());
+        shaderHints->defines.insert(descriptorConfigurator->defines);
     }
 
     layout = shaderSet->createPipelineLayout(shaderHints->defines);
@@ -599,7 +704,7 @@ bool GraphicsPipelineConfigurator::copyTo(StateCommands& stateCommands, ref_ptr<
     bool stateAssigned = false;
 
     bool pipelineUnique = true;
-    for (auto& sc : inheritedState)
+    for (const auto& sc : inheritedState)
     {
         if (compare_pointer(sc, bindGraphicsPipeline) == 0) pipelineUnique = false;
     }
@@ -609,13 +714,13 @@ bool GraphicsPipelineConfigurator::copyTo(StateCommands& stateCommands, ref_ptr<
         // create StateGroup as the root of the scene/command graph to hold the GraphicsPipeline, and binding of Descriptors to decorate the whole graph
         if (sharedObjects)
         {
-            for (auto& dsl : layout->setLayouts)
-            {
-                sharedObjects->share(dsl);
-            }
+            std::scoped_lock<std::recursive_mutex> lock(sharedObjects->mutex);
+
+            sharedObjects->share(layout->setLayouts);
             sharedObjects->share(layout);
+            graphicsPipeline->layout = layout;
+
             sharedObjects->share(graphicsPipeline);
-            layout = graphicsPipeline->layout;
             sharedObjects->share(bindGraphicsPipeline);
         }
 
@@ -625,30 +730,122 @@ bool GraphicsPipelineConfigurator::copyTo(StateCommands& stateCommands, ref_ptr<
 
     if (descriptorConfigurator)
     {
-        for (size_t set = 0; set < descriptorConfigurator->descriptorSets.size(); ++set)
+        struct DisableInheritedState : public Visitor
         {
-            if (auto ds = descriptorConfigurator->descriptorSets[set])
+            DescriptorSets descritorSets;
+
+            explicit DisableInheritedState(DescriptorConfigurator& dc) :
+                descritorSets(dc.descriptorSets.size())
             {
-                auto bindDescriptorSet = BindDescriptorSet::create(VK_PIPELINE_BIND_POINT_GRAPHICS, layout, static_cast<uint32_t>(set), ds);
-
-                bool dsUnique = true;
-                for (auto& sc : inheritedState)
+                for (size_t set = 0; set < dc.descriptorSets.size(); ++set)
                 {
-                    if (compare_pointer(sc, bindDescriptorSet) == 0) dsUnique = false;
+                    descritorSets[set] = dc.descriptorSets[set];
                 }
+            }
 
-                if (dsUnique)
+            void apply(BindViewDescriptorSets& bvds) override
+            {
+                if (bvds.firstSet < static_cast<uint32_t>(descritorSets.size()))
                 {
+                    descritorSets[bvds.firstSet].reset();
+                }
+            }
+
+            void apply(BindDescriptorSet& bds) override
+            {
+                if (bds.firstSet < static_cast<uint32_t>(descritorSets.size()))
+                {
+                    descritorSets[bds.firstSet].reset();
+                }
+            }
+
+            void apply(BindDescriptorSets& bds) override
+            {
+                if (bds.firstSet < static_cast<uint32_t>(descritorSets.size()))
+                {
+                    uint32_t end_set = bds.firstSet + static_cast<uint32_t>(bds.descriptorSets.size());
+                    for (uint32_t set = bds.firstSet; set < end_set; ++set)
+                    {
+                        descritorSets[set].reset();
+                    }
+                }
+            }
+        } active(*descriptorConfigurator);
+
+        for (const auto& sc : inheritedState)
+        {
+            sc->accept(active);
+        }
+
+        if (sharedObjects)
+        {
+            for (auto& ds : active.descritorSets)
+            {
+                if (ds)
+                {
+                    for (auto& descriptor : ds->descriptors)
+                    {
+                        if (auto descriptor_image = descriptor.cast<vsg::DescriptorImage>())
+                        {
+                            for (auto& image_info : descriptor_image->imageInfoList)
+                            {
+                                if (image_info->imageView && image_info->imageView->image)
+                                {
+                                    sharedObjects->share(image_info->imageView->image);
+                                }
+                            }
+                        }
+                        sharedObjects->share(descriptor);
+                    }
+                    sharedObjects->share(ds->setLayout);
+                    sharedObjects->share(ds);
+                }
+            }
+        }
+
+        for (uint32_t set = 0; set < active.descritorSets.size();)
+        {
+            if (active.descritorSets[set])
+            {
+                uint32_t last = set + 1;
+                for (; (last < active.descritorSets.size()) && active.descritorSets[last]; ++last) {}
+
+                if ((last - set) == 1)
+                {
+                    auto bindDescriptorSet = BindDescriptorSet::create(VK_PIPELINE_BIND_POINT_GRAPHICS, layout, static_cast<uint32_t>(set), active.descritorSets[set]);
+
                     if (sharedObjects)
                     {
-                        sharedObjects->share(ds->setLayout);
-                        sharedObjects->share(ds);
                         sharedObjects->share(bindDescriptorSet);
                     }
 
                     stateCommands.push_back(bindDescriptorSet);
                     stateAssigned = true;
                 }
+                else
+                {
+                    DescriptorSets descriptorSets;
+                    for (auto si = set; si < last; ++si)
+                    {
+                        descriptorSets.push_back(active.descritorSets[si]);
+                    }
+
+                    auto bindDescriptorSets = BindDescriptorSets::create(VK_PIPELINE_BIND_POINT_GRAPHICS, layout, static_cast<uint32_t>(set), descriptorSets);
+
+                    if (sharedObjects)
+                    {
+                        sharedObjects->share(bindDescriptorSets);
+                    }
+
+                    stateCommands.push_back(bindDescriptorSets);
+                    stateAssigned = true;
+                }
+
+                set = last;
+            }
+            else
+            {
+                ++set;
             }
         }
     }

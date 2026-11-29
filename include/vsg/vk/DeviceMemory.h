@@ -13,6 +13,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 </editor-fold> */
 
 #include <vsg/core/Array.h>
+#include <vsg/core/MemorySlots.h>
 #include <vsg/vk/Device.h>
 
 #include <map>
@@ -43,18 +44,22 @@ namespace vsg
         const VkMemoryPropertyFlags& getMemoryPropertyFlags() const { return _properties; }
 
         MemorySlots::OptionalOffset reserve(VkDeviceSize size);
+        MemorySlots::OptionalOffset reserve(VkDeviceSize size, VkDeviceSize alignment);
         void release(VkDeviceSize offset, VkDeviceSize size);
 
         bool full() const;
         VkDeviceSize maximumAvailableSpace() const;
         size_t totalAvailableSize() const;
         size_t totalReservedSize() const;
+        size_t totalMemorySize() const;
 
         Device* getDevice() { return _device; }
         const Device* getDevice() const { return _device; }
 
+        void report(LogOutput& out) const;
+
     protected:
-        virtual ~DeviceMemory();
+        ~DeviceMemory() override;
 
         VkDeviceMemory _deviceMemory;
         VkMemoryRequirements _memoryRequirements;
@@ -65,6 +70,9 @@ namespace vsg
         MemorySlots _memorySlots;
     };
     VSG_type_name(vsg::DeviceMemory);
+
+    using DeviceMemoryList = std::list<ref_ptr<DeviceMemory>>;
+    extern VSG_DECLSPEC DeviceMemoryList getActiveDeviceMemoryList(VkMemoryPropertyFlagBits propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 
     template<class T>
     class MappedData : public T
@@ -90,14 +98,14 @@ namespace vsg
         }
 
         template<typename... Args>
-        static ref_ptr<MappedData> create(DeviceMemory* deviceMemory, VkDeviceSize offset, VkMemoryMapFlags flags, Data::Properties properties, Args... args)
+        static ref_ptr<MappedData> create(DeviceMemory* deviceMemory, VkDeviceSize offset, VkMemoryMapFlags flags, const Data::Properties& properties, Args... args)
         {
             auto data = ref_ptr<MappedData>(new MappedData(deviceMemory, offset, flags, args...));
             data->properties = properties;
             return data;
         }
 
-        virtual ~MappedData()
+        ~MappedData() override
         {
             T::dataRelease(); // make sure that the Array doesn't delete this memory
             _deviceMemory->unmap();
