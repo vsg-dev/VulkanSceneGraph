@@ -145,7 +145,7 @@ namespace vsg
             read(1, &numElements);
             values.resize(numElements);
 
-            using element_type = typename T::value_type::element_type;
+            using element_type = std::remove_cv_t<typename T::value_type::element_type>;
             const char* element_name = type_name<element_type>();
 
             for (uint32_t i = 0; i < numElements; ++i)
@@ -177,11 +177,32 @@ namespace vsg
             uint32_t numElements = 0;
             read(1, &numElements);
 
+            values.clear();
+
             for (uint32_t i = 0; i < numElements; ++i)
             {
                 T v;
                 read("element", v);
                 values.insert(v);
+            }
+        }
+
+        template<typename K, typename V>
+        void readValues(const char* propertyName, std::map<K, V>& values)
+        {
+            if (!matchPropertyName(propertyName)) return;
+
+            uint32_t numElements = 0;
+            read(1, &numElements);
+
+            values.clear();
+
+            for (uint32_t i = 0; i < numElements; ++i)
+            {
+                K k;
+                V v;
+                read("element", k, v);
+                values[k] = v;
             }
         }
 

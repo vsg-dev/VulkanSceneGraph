@@ -142,7 +142,7 @@ namespace vsg
             uint32_t numElements = static_cast<uint32_t>(values.size());
             write(propertyName, numElements);
 
-            using element_type = typename T::value_type::element_type;
+            using element_type = std::remove_cv_t<typename T::value_type::element_type>;
             const char* element_name = type_name<element_type>();
 
             for (uint32_t i = 0; i < numElements; ++i)
@@ -175,9 +175,21 @@ namespace vsg
             }
         }
 
+        template<typename K, typename V>
+        void writeValues(const char* propertyName, const std::map<K, V>& values)
+        {
+            uint32_t numElements = static_cast<uint32_t>(values.size());
+            write(propertyName, numElements);
+
+            for (const auto& [k, v] : values)
+            {
+                write("element", k, v);
+            }
+        }
+
         /// match propertyname and write value(s)
         template<typename... Args>
-        void write(const char* propertyName, Args&... args)
+        void write(const char* propertyName, const Args&... args)
         {
             writePropertyName(propertyName);
 

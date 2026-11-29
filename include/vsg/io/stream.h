@@ -16,6 +16,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include <vsg/core/ref_ptr.h>
 #include <vsg/core/type_name.h>
 #include <vsg/io/Path.h>
+#include <vsg/lighting/ShadowSettings.h>
 #include <vsg/maths/box.h>
 #include <vsg/maths/mat3.h>
 #include <vsg/maths/mat4.h>
@@ -28,6 +29,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include <vsg/utils/CoordinateSpace.h>
 
 #include <istream>
+#include <map>
 #include <ostream>
 #include <set>
 #include <sstream>
@@ -313,6 +315,20 @@ namespace vsg
         return output;
     }
 
+    /// output stream support for ShadowMapBias
+    inline std::ostream& operator<<(std::ostream& output, const ShadowMapBias& shadowMapBias)
+    {
+        output << shadowMapBias.constantBias << " " << shadowMapBias.slopeBias << " " << shadowMapBias.normalOffset;
+        return output;
+    }
+
+    /// input stream support for ShadowMapBias
+    inline std::istream& operator>>(std::istream& input, ShadowMapBias& shadowMapBias)
+    {
+        input >> shadowMapBias.constantBias >> shadowMapBias.slopeBias >> shadowMapBias.normalOffset;
+        return input;
+    }
+
     /// output stream support for std::vector<T>
     template<typename T>
     std::ostream& operator<<(std::ostream& output, const std::vector<T>& values)
@@ -352,6 +368,31 @@ namespace vsg
                     first = false;
 
                 output << v;
+            }
+
+            output << " }";
+        }
+        return output;
+    }
+
+    template<typename K, typename V>
+    std::ostream& operator<<(std::ostream& output, const std::map<K, V>& values)
+    {
+        if (values.empty())
+            output << "{}";
+        else
+        {
+            output << "{ ";
+
+            bool first = true;
+            for (const auto& v : values)
+            {
+                if (!first)
+                    output << ", ";
+                else
+                    first = false;
+
+                output << "{" << v.first << ", " << v.second << "}";
             }
 
             output << " }";

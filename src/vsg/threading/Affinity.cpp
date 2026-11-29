@@ -98,7 +98,7 @@ void vsg::setAffinity(const Affinity& affinity)
     macos_setAffinity(pthread_self(), affinity);
 }
 
-#elif defined(__ANDROID__) || defined(__CYGWIN__) || defined(__OHOS__)
+#elif defined(__ANDROID__) || defined(__CYGWIN__) || defined(__OHOS__) || defined(__QNX__)
 
 void vsg::setAffinity(std::thread&, const Affinity&)
 {
@@ -111,6 +111,10 @@ void vsg::setAffinity(const Affinity&)
 }
 
 #else // unices
+
+#    if defined(__FreeBSD__)
+#        include <pthread_np.h>
+#    endif
 
 static void pthread_setAffinity(pthread_t thread_native_handle, const vsg::Affinity& affinity)
 {

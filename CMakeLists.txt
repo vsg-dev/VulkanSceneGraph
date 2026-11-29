@@ -1,11 +1,11 @@
 cmake_minimum_required(VERSION 3.10)
 
 project(vsg
-    VERSION 1.1.16
+    VERSION 1.1.18
     DESCRIPTION "VulkanSceneGraph library"
     LANGUAGES CXX
 )
-set(VSG_SOVERSION 17)
+set(VSG_SOVERSION 18)
 SET(VSG_RELEASE_CANDIDATE 0)
 set(Vulkan_MIN_VERSION 1.1.70.0)
 
@@ -39,6 +39,9 @@ find_package(Threads REQUIRED)
 
 # Set the instrumentation level to compile into sources
 set(VSG_MAX_INSTRUMENTATION_LEVEL 1 CACHE STRING "Set the instrumentation level to build into the VSG library, 0 for off, 1 coarse grained, 2 medium, 3 fine grained." )
+
+# Set the instrumentation level to compile into sources
+set(VSG_DEFAULT_ALLOCATOR_ALIGNMENT "__STDCPP_DEFAULT_NEW_ALIGNMENT__" CACHE STRING "Set the default alignment used by vsg::Allocator." )
 
 # Enable/disable shader compilation support that pulls in glslang
 option(VSG_SUPPORTS_ShaderCompiler "Optional shader compiler support" ON)
@@ -84,6 +87,9 @@ if (VSG_SUPPORTS_Windowing)
         find_library(QUARTZCORE_LIBRARY QuartzCore)
     elseif (DEFINED OHOS_ARCH)  # OpenHarmony
         set(FIND_DEPENDENCY_WINDOWING "")
+    elseif (CMAKE_SYSTEM_NAME STREQUAL "QNX")
+        set(FIND_DEPENDENCY_WINDOWING "find_library(SCREEN_LIBRARY screen)\n")
+        find_library(SCREEN_LIBRARY screen)
     else()
         set(FIND_DEPENDENCY_WINDOWING "find_package(PkgConfig REQUIRED)\npkg_check_modules(xcb REQUIRED IMPORTED_TARGET xcb)\n")
         # just use Xcb for native windowing

@@ -108,6 +108,8 @@ set(SOURCES
     state/DescriptorImage.cpp
     state/DescriptorTexelBufferView.cpp
     state/DescriptorSetLayout.cpp
+    state/DefineMap.cpp
+    state/ShaderCompileSettings.cpp
     state/ShaderModule.cpp
     state/ShaderStage.cpp
     state/PipelineLayout.cpp
@@ -343,6 +345,10 @@ if (VSG_SUPPORTS_Windowing)
     elseif (APPLE)
         set(SOURCES ${SOURCES} platform/macos/MacOS_Window.mm)
         set(LIBRARIES ${LIBRARIES} PRIVATE ${COCOA_LIBRARY} PRIVATE ${QUARTZCORE_LIBRARY})
+    elseif (CMAKE_SYSTEM_NAME STREQUAL "QNX")
+        set(HEADERS ${HEADERS} ${VSG_SOURCE_DIR}/include/vsg/platform/qnx/QNX_Window.h)
+        set(SOURCES ${SOURCES} platform/qnx/QNX_Window.cpp)
+        set(LIBRARIES ${LIBRARIES} PRIVATE ${SCREEN_LIBRARY})
     else()
         set(SOURCES ${SOURCES} platform/xcb/Xcb_Window.cpp)
         set(LIBRARIES ${LIBRARIES} PRIVATE PkgConfig::xcb)

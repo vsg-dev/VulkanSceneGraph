@@ -119,7 +119,8 @@ unusedStructMember:*/include/vsg/vk/RenderPass.h
 unusedStructMember:*/include/vsg/vk/ResourceRequirements.h
 unusedStructMember:*/include/vsg/vk/Swapchain.h
 unusedStructMember:*/include/vsg/vk/vulkan.h
-unusedStructMember:*/src/vsg/core/External.cpp#
+unusedStructMember:*/src/vsg/core/External.cpp
+
 // suppress warnings about unused variables
 unusedVariable:*/src/vsg/io/FileSystem.cpp
 unusedVariable:*/src/vsg/app/CompileManager.cpp
@@ -159,6 +160,7 @@ useInitializationList:*/include/vsg/core/ScratchMemory.h
 useInitializationList:*/src/vsg/vk/Extensions.cpp
 useInitializationList:*/src/vsg/vk/Context.cpp
 useInitializationList:*/src/vsg/app/Viewer.cpp
+useInitializationList:*/src/vsg/state/ViewDependentState.cpp
 
 // suppress inappropriate warning about insertion.
 stlFindInsert:*/src/vsg/vk/ResourceRequirements.cpp
@@ -246,6 +248,10 @@ constVariableReference:*/src/vsg/utils/ShaderSet.cpp
 constVariablePointer:*/src/vsg/app/SecondaryCommandGraph.cpp
 constVariablePointer:*/src/vsg/app/CompileManager.cpp
 constVariablePointer:*/src/vsg/app/CompileTraversal.cpp
+constVariablePointer:*/src/vsg/app/RenderGraph.cpp
+constVariablePointer:*/src/vsg/meshshaders/DrawMeshTasksIndirect.cpp
+constVariablePointer:*/src/vsg/meshshaders/DrawMeshTasks.cpp
+constVariablePointer:*/src/vsg/meshshaders/DrawMeshTasksIndirectCount.cpp
 
 // suppress inappropriate warning
 passedByValue:*/src/vsg/vk/Device.cpp
@@ -255,20 +261,27 @@ passedByValue:*/src/vsg/vk/Instance.cpp
 functionStatic:*/include/vsg/io/Output.h
 functionStatic:*/include/vsg/io/Input.h
 functionStatic:*/include/vsg/app/CompileManager.h
-functionStatic:*/include/vsg/app/CompileManager.cpp
+functionStatic:*/src/vsg/app/CompileManager.cpp
 functionStatic:*/include/vsg/app/RecordTraversal.h
 functionStatic:*/src/vsg/app/RecordTraversal.cpp
 functionStatic:*/include/vsg/io/VSG.h
 functionStatic:*/src/vsg/io/VSG.cpp
 functionStatic:*/include/vsg/io/json.h
+functionStatic:*/src/vsg/io/json.cpp
 functionStatic:*/include/vsg/io/txt.h
+functionStatic:*/src/vsg/io/txt.cpp
 functionStatic:*/include/vsg/io/tile.h
+functionStatic:*/src/vsg/io/tile.cpp
 functionStatic:*/include/vsg/state/QueryPool.h
+functionStatic:*/src/vsg/state/QueryPool.cpp
 functionStatic:*/include/vsg/state/ArrayState.h
+functionStatic:*/src/vsg/state/ArrayState.cpp
 functionStatic:*/include/vsg/text/StandardLayout.h
+functionStatic:*/src/vsg/text/StandardLayout.cpp
 functionStatic:*/include/vsg/utils/Builder.h
+functionStatic:*/src/vsg/utils/Builder.cpp
 functionStatic:*/include/vsg/utils/ShaderCompiler.h
-
+functionStatic:*/src/vsg/utils/ShaderCompiler.cpp
 
 // suppress inappropriate warnings
 suspiciousFloatingPointCast:*/src/vsg/maths/maths_transform.cpp
