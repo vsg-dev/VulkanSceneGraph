@@ -149,6 +149,8 @@ namespace vsg
             reference = 1;
 #    endif
 
+            using namespace tracy;
+
             TracyQueuePrepare(tracy::QueueType::ZoneBegin);
             tracy::MemWrite(&item->zoneBegin.time, tracy::Profiler::GetTime());
             tracy::MemWrite(&item->zoneBegin.srcloc, (uint64_t)slcloc);
@@ -162,6 +164,8 @@ namespace vsg
 #    else
             if (reference == 0) return;
 #    endif
+
+            using namespace tracy;
 
             TracyQueuePrepare(tracy::QueueType::ZoneEnd);
             tracy::MemWrite(&item->zoneEnd.time, tracy::Profiler::GetTime());
