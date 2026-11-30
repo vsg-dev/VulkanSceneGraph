@@ -134,7 +134,7 @@ namespace vsg
         void enter(const SourceLocation* slcloc, uint64_t& reference, const Object*) const override
         {
 #    ifdef TRACY_ON_DEMAND
-            if (!GetProfiler().IsConnected() || (slcloc->level > settings->cpu_instrumentation_level))
+            if (!tracy::GetProfiler().IsConnected() || (slcloc->level > settings->cpu_instrumentation_level))
 #    else
             if (slcloc->level > settings->cpu_instrumentation_level)
 #    endif
@@ -144,7 +144,7 @@ namespace vsg
             }
 
 #    ifdef TRACY_ON_DEMAND
-            reference = GetProfiler().ConnectionId();
+            reference = tracy::GetProfiler().ConnectionId();
 #    else
             reference = 1;
 #    endif
@@ -158,7 +158,7 @@ namespace vsg
         void leave(const SourceLocation*, uint64_t& reference, const Object*) const override
         {
 #    ifdef TRACY_ON_DEMAND
-            if (reference == 0 || GetProfiler().ConnectionId() != reference) return;
+            if (reference == 0 || tracy::GetProfiler().ConnectionId() != reference) return;
 #    else
             if (reference == 0) return;
 #    endif
@@ -189,7 +189,7 @@ namespace vsg
         void enter(const SourceLocation* slcloc, uint64_t& reference, CommandBuffer& cmdbuf, const Object*) const override
         {
 #    ifdef TRACY_ON_DEMAND
-            if (!ctx || !GetProfiler().IsConnected() || (slcloc->level > settings->gpu_instrumentation_level))
+            if (!ctx || !tracy::GetProfiler().IsConnected() || (slcloc->level > settings->gpu_instrumentation_level))
 #    else
             if (!ctx || slcloc->level > settings->gpu_instrumentation_level)
 #    endif
@@ -199,7 +199,7 @@ namespace vsg
             }
 
 #    ifdef TRACY_ON_DEMAND
-            reference = GetProfiler().ConnectionId();
+            reference = tracy::GetProfiler().ConnectionId();
 #    else
             reference = 1;
 #    endif
@@ -220,7 +220,7 @@ namespace vsg
         void leave(const SourceLocation*, uint64_t& reference, CommandBuffer& cmdbuf, const Object*) const override
         {
 #    ifdef TRACY_ON_DEMAND
-            if (reference == 0 || GetProfiler().ConnectionId() != reference) return;
+            if (reference == 0 || tracy::GetProfiler().ConnectionId() != reference) return;
 #    else
             if (reference == 0) return;
 #    endif
