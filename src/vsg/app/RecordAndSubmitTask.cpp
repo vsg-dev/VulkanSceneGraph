@@ -37,8 +37,9 @@ RecordAndSubmitTask::RecordAndSubmitTask(Device* in_device, uint32_t numBuffers)
 
     transferTask = TransferTask::create(in_device, numBuffers);
 
-    earlyTransferConsumerCompletedSemaphore = Semaphore::create(in_device);
-    lateTransferConsumerCompletedSemaphore = Semaphore::create(in_device);
+    // TransferTask waits on these semaphores before copying data that the previous frame may still be using
+    earlyTransferConsumerCompletedSemaphore = Semaphore::create(in_device, VK_PIPELINE_STAGE_TRANSFER_BIT);
+    lateTransferConsumerCompletedSemaphore = Semaphore::create(in_device, VK_PIPELINE_STAGE_TRANSFER_BIT);
 
     if (!device->transferTask) device->transferTask = transferTask;
 }
