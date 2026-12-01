@@ -940,7 +940,6 @@ void ViewDependentState::traverse(RecordTraversal& rt) const
 
         auto updateCamera = [&](double clip_near_z, double clip_far_z, const dmat4& clipToWorld) -> void {
             const auto& shadowMap = shadowMaps[shadowMapIndex];
-            preRenderSwitch->children[shadowMapIndex].mask = MASK_ALL;
 
             const auto& camera = shadowMap.view->camera;
             auto lookAt = camera->viewMatrix.cast<LookAt>();
@@ -965,6 +964,22 @@ void ViewDependentState::traverse(RecordTraversal& rt) const
             auto ls_bounds = computeFrustumBoundsClipped(clip_near_z, clip_far_z, intermediateProjView * clipToWorld);
             ls_bounds.min = dvec3(std::max(-1.0, ls_bounds.min.x), std::max(-1.0, ls_bounds.min.y), std::max(0.0, ls_bounds.min.z));
             ls_bounds.max = dvec3(std::min(1.0, ls_bounds.max.x), std::min(1.0, ls_bounds.max.y), std::min(1.0, ls_bounds.max.z));
+
+            // no overlap between the view frustum and the light's frustum, so there is nothing for the shadow map to cover
+            if (ls_bounds.min.x >= ls_bounds.max.x || ls_bounds.min.y >= ls_bounds.max.y || ls_bounds.min.z >= ls_bounds.max.z)
+            {
+                // keep the layout of the light data, all positions are mapped to outside the shadow map
+                assignLightData4(0.0f, 0.0f, 0.0f, 0.0f);
+                assignLightData4(0.0f, 0.0f, 0.0f, 0.0f);
+                assignLightData4(0.0f, 0.0f, 0.0f, 0.0f);
+                assignLightData4(-1.0f, -1.0f, -1.0f, 1.0f);
+                for (int i = 0; i < 4; ++i) assignLightData4(0.0f, 0.0f, 0.0f, 0.0f);
+
+                shadowMapIndex++;
+                return;
+            }
+
+            preRenderSwitch->children[shadowMapIndex].mask = MASK_ALL;
 
             // we need to use the reverse Z depth range without actually reversing depth, as the previous matrix already does that
             auto tweakedOrthographic = [](double left, double right, double bottom, double top, double zNear, double zFar) {
