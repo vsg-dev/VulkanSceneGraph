@@ -721,6 +721,7 @@ void ViewDependentState::traverse(RecordTraversal& rt) const
         assignLightData4(light->color.r, light->color.g, light->color.b, light->intensity);
         assignLightData4(static_cast<float>(eye_direction.x), static_cast<float>(eye_direction.y), static_cast<float>(eye_direction.z), 0.0f);
 
+        auto cached_light_itr = light_itr; // cache the position in the lightData in case we need to adjust down the number of shadowmaps
         auto shadowSettings = getActiveShadowSettings(light);
         uint32_t activeNumShadowMaps = shadowSettings ? std::min(shadowSettings->shadowMapCount, numShadowMaps - shadowMapIndex) : 0;
         if (shadowSettings)
@@ -774,7 +775,7 @@ void ViewDependentState::traverse(RecordTraversal& rt) const
             f = maxShadowDistance;
         }
 
-        auto updateCamera = [&](double clip_near_z, double clip_far_z, const dmat4& clipToWorld) -> void {
+        auto updateCamera = [&](double clip_near_z, double clip_far_z, const dmat4& clipToWorld) -> bool {
             const auto& shadowMap = shadowMaps[shadowMapIndex];
             preRenderSwitch->children[shadowMapIndex].mask = MASK_ALL;
 
@@ -793,6 +794,11 @@ void ViewDependentState::traverse(RecordTraversal& rt) const
             lookAt->up = light_y;
 
             auto ls_bounds = computeFrustumBounds(clip_near_z, clip_far_z, lookAt->transform() * clipToWorld);
+            if (!ls_bounds)
+            {
+                // bounding volume of light space is entirely clipped so no shadow map needs to be created.
+                return false;
+            }
 
             ortho->left = ls_bounds.min.x;
             ortho->right = ls_bounds.max.x;
@@ -824,6 +830,8 @@ void ViewDependentState::traverse(RecordTraversal& rt) const
 
             // advance to the next shadowMap
             shadowMapIndex++;
+
+            return true;
         };
 
 #if 0
@@ -838,6 +846,7 @@ void ViewDependentState::traverse(RecordTraversal& rt) const
 #endif
         auto clipToWorld = inverse(projectionMatrix * viewMatrix);
 
+        uint32_t numValidShadowMaps = 0;
         if (activeNumShadowMaps > 1)
         {
             double m = static_cast<double>(activeNumShadowMaps);
@@ -849,7 +858,7 @@ void ViewDependentState::traverse(RecordTraversal& rt) const
                 auto clip_near = projectionMatrix * eye_near;
                 auto clip_far = projectionMatrix * eye_far;
 
-                updateCamera(clip_near.z, clip_far.z, clipToWorld);
+                if (updateCamera(clip_near.z, clip_far.z, clipToWorld)) ++numValidShadowMaps;
             }
         }
         else
@@ -860,7 +869,13 @@ void ViewDependentState::traverse(RecordTraversal& rt) const
             auto clip_near = projectionMatrix * eye_near;
             auto clip_far = projectionMatrix * eye_far;
 
-            updateCamera(clip_near.z, clip_far.z, clipToWorld);
+            if (updateCamera(clip_near.z, clip_far.z, clipToWorld)) ++numValidShadowMaps;
+        }
+
+        if (numValidShadowMaps != activeNumShadowMaps)
+        {
+            // shadow maps have been culled so adjust the number of shadpw maps for the light to match the number of valid shadow maps that will be recorded.
+            (*cached_light_itr).x = static_cast<float>(numValidShadowMaps);
         }
     }
 
@@ -881,6 +896,7 @@ void ViewDependentState::traverse(RecordTraversal& rt) const
         assignLightData4(static_cast<float>(eye_position.x), static_cast<float>(eye_position.y), static_cast<float>(eye_position.z), cos_innerAngle);
         assignLightData4(static_cast<float>(eye_direction.x), static_cast<float>(eye_direction.y), static_cast<float>(eye_direction.z), cos_outerAngle);
 
+        auto cached_light_itr = light_itr; // cache the position in the lightData in case we need to adjust down the number of shadowmaps
         auto shadowSettings = getActiveShadowSettings(light);
         uint32_t activeNumShadowMaps = shadowSettings ? std::min(shadowSettings->shadowMapCount, numShadowMaps - shadowMapIndex) : 0;
         if (shadowSettings)
@@ -938,9 +954,8 @@ void ViewDependentState::traverse(RecordTraversal& rt) const
         auto light_outerAngle = light->outerAngle;
         auto light_intensity = light->intensity;
 
-        auto updateCamera = [&](double clip_near_z, double clip_far_z, const dmat4& clipToWorld) -> void {
+        auto updateCamera = [&](double clip_near_z, double clip_far_z, const dmat4& clipToWorld) -> bool {
             const auto& shadowMap = shadowMaps[shadowMapIndex];
-            preRenderSwitch->children[shadowMapIndex].mask = MASK_ALL;
 
             const auto& camera = shadowMap.view->camera;
             auto lookAt = camera->viewMatrix.cast<LookAt>();
@@ -965,6 +980,12 @@ void ViewDependentState::traverse(RecordTraversal& rt) const
             auto ls_bounds = computeFrustumBoundsClipped(clip_near_z, clip_far_z, intermediateProjView * clipToWorld);
             ls_bounds.min = dvec3(std::max(-1.0, ls_bounds.min.x), std::max(-1.0, ls_bounds.min.y), std::max(0.0, ls_bounds.min.z));
             ls_bounds.max = dvec3(std::min(1.0, ls_bounds.max.x), std::min(1.0, ls_bounds.max.y), std::min(1.0, ls_bounds.max.z));
+
+            if (!ls_bounds)
+            {
+                // bounding volume of light space is entirely clipped so no shadow map needs to be created.
+                return false;
+            }
 
             // we need to use the reverse Z depth range without actually reversing depth, as the previous matrix already does that
             auto tweakedOrthographic = [](double left, double right, double bottom, double top, double zNear, double zFar) {
@@ -997,8 +1018,13 @@ void ViewDependentState::traverse(RecordTraversal& rt) const
             assignLightData(m[2]);
             assignLightData(m[3]);
 
+            // enable children to be traversed for shadowmap
+            preRenderSwitch->children[shadowMapIndex].mask = MASK_ALL;
+
             // advance to the next shadowMap
             shadowMapIndex++;
+
+            return true;
         };
 
 #if 0
@@ -1013,6 +1039,7 @@ void ViewDependentState::traverse(RecordTraversal& rt) const
 #endif
         auto clipToWorld = inverse(projectionMatrix * viewMatrix);
 
+        uint32_t numValidShadowMaps = 0;
         if (activeNumShadowMaps > 1)
         {
             double m = static_cast<double>(activeNumShadowMaps);
@@ -1024,7 +1051,7 @@ void ViewDependentState::traverse(RecordTraversal& rt) const
                 auto clip_near = projectionMatrix * eye_near;
                 auto clip_far = projectionMatrix * eye_far;
 
-                updateCamera(clip_near.z, clip_far.z, clipToWorld);
+                if (updateCamera(clip_near.z, clip_far.z, clipToWorld)) ++numValidShadowMaps;
             }
         }
         else
@@ -1035,7 +1062,13 @@ void ViewDependentState::traverse(RecordTraversal& rt) const
             auto clip_near = projectionMatrix * eye_near;
             auto clip_far = projectionMatrix * eye_far;
 
-            updateCamera(clip_near.z, clip_far.z, clipToWorld);
+            if (updateCamera(clip_near.z, clip_far.z, clipToWorld)) ++numValidShadowMaps;
+        }
+
+        if (numValidShadowMaps != activeNumShadowMaps)
+        {
+            // shadow maps have been culled so adjust the number of shadpw maps for the light to match the number of valid shadow maps that will be recorded.
+            (*cached_light_itr).x = static_cast<float>(numValidShadowMaps);
         }
     }
 
