@@ -640,7 +640,7 @@ bool QNX_Window::pollEvents(vsg::UIEvents& events)
 
             if (!!mouse_wheel || !!mouse_h_wheel)
             {
-                bufferedEvents.emplace_back(vsg::ScrollWheelEvent::create(this, event_time, vsg::vec3((float)mouse_h_wheel, (float)mouse_wheel, 0.0f)));
+                bufferedEvents.emplace_back(vsg::ScrollWheelEvent::create(this, event_time, vsg::vec3((float)mouse_h_wheel, (float)-mouse_wheel, 0.0f)));
             }
         }
 
