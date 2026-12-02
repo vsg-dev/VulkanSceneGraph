@@ -940,7 +940,6 @@ void ViewDependentState::traverse(RecordTraversal& rt) const
 
         auto updateCamera = [&](double clip_near_z, double clip_far_z, const dmat4& clipToWorld) -> void {
             const auto& shadowMap = shadowMaps[shadowMapIndex];
-            preRenderSwitch->children[shadowMapIndex].mask = MASK_ALL;
 
             const auto& camera = shadowMap.view->camera;
             auto lookAt = camera->viewMatrix.cast<LookAt>();
@@ -965,6 +964,12 @@ void ViewDependentState::traverse(RecordTraversal& rt) const
             auto ls_bounds = computeFrustumBoundsClipped(clip_near_z, clip_far_z, intermediateProjView * clipToWorld);
             ls_bounds.min = dvec3(std::max(-1.0, ls_bounds.min.x), std::max(-1.0, ls_bounds.min.y), std::max(0.0, ls_bounds.min.z));
             ls_bounds.max = dvec3(std::min(1.0, ls_bounds.max.x), std::min(1.0, ls_bounds.max.y), std::min(1.0, ls_bounds.max.z));
+
+            if (!ls_bounds)
+            {
+                // bounding volume of light space is entirely clipped so no shadow map needs to be created.
+                return;
+            }
 
             // we need to use the reverse Z depth range without actually reversing depth, as the previous matrix already does that
             auto tweakedOrthographic = [](double left, double right, double bottom, double top, double zNear, double zFar) {
@@ -996,6 +1001,9 @@ void ViewDependentState::traverse(RecordTraversal& rt) const
             assignLightData(m[1]);
             assignLightData(m[2]);
             assignLightData(m[3]);
+
+            // enable children to be traversed for shadowmap
+            preRenderSwitch->children[shadowMapIndex].mask = MASK_ALL;
 
             // advance to the next shadowMap
             shadowMapIndex++;

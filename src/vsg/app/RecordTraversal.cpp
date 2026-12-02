@@ -385,16 +385,34 @@ void RecordTraversal::apply(const PointLight& light)
 {
     CPU_INSTRUMENTATION_L2_O(instrumentation, &light);
 
-    //debug("RecordTraversal::apply(PointLight) ", light.className());
-    if (light.intensity >= intensityMinimum && viewDependentState) viewDependentState->pointLights.emplace_back(state->modelviewMatrixStack.top(), &light);
+    if (light.intensity >= intensityMinimum && viewDependentState)
+    {
+        double cutoffRadius = sqrt(light.intensity / intensityMinimum);
+        if (light.radius>0.0 && light.radius < cutoffRadius) cutoffRadius = light.radius;
+
+        dsphere bound(light.position, cutoffRadius);
+        if (state->intersect(bound))
+        {
+            viewDependentState->pointLights.emplace_back(state->modelviewMatrixStack.top(), &light);
+        }
+    }
 }
 
 void RecordTraversal::apply(const SpotLight& light)
 {
     CPU_INSTRUMENTATION_L2_O(instrumentation, &light);
 
-    //debug("RecordTraversal::apply(SpotLight) ", light.className());
-    if (light.intensity >= intensityMinimum && viewDependentState) viewDependentState->spotLights.emplace_back(state->modelviewMatrixStack.top(), &light);
+    if (light.intensity >= intensityMinimum && viewDependentState)
+    {
+        double cutoffRadius = sqrt(light.intensity / intensityMinimum);
+        if (light.radius>0.0 && light.radius < cutoffRadius) cutoffRadius = light.radius;
+
+        dsphere bound(light.position, cutoffRadius);
+        if (state->intersect(bound))
+        {
+            viewDependentState->spotLights.emplace_back(state->modelviewMatrixStack.top(), &light);
+        }
+    }
 }
 
 // transform nodes
