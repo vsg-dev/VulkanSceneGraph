@@ -388,7 +388,7 @@ void RecordTraversal::apply(const PointLight& light)
     if (light.intensity >= intensityMinimum && viewDependentState)
     {
         double cutoffRadius = sqrt(light.intensity / intensityMinimum);
-        if (light.radius>0.0 && light.radius < cutoffRadius) cutoffRadius = light.radius;
+        if (light.radius > 0.0 && light.radius < cutoffRadius) cutoffRadius = light.radius;
 
         dsphere bound(light.position, cutoffRadius);
         if (state->intersect(bound))
@@ -405,7 +405,7 @@ void RecordTraversal::apply(const SpotLight& light)
     if (light.intensity >= intensityMinimum && viewDependentState)
     {
         double cutoffRadius = sqrt(light.intensity / intensityMinimum);
-        if (light.radius>0.0 && light.radius < cutoffRadius) cutoffRadius = light.radius;
+        if (light.radius > 0.0 && light.radius < cutoffRadius) cutoffRadius = light.radius;
 
         dsphere bound(light.position, cutoffRadius);
         if (state->intersect(bound))
