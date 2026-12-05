@@ -30,7 +30,8 @@ InstanceDrawIndexed::InstanceDrawIndexed(const InstanceDrawIndexed& rhs, const C
     vertexOffset(rhs.vertexOffset),
     firstBinding(rhs.firstBinding),
     arrays(copyop(rhs.arrays)),
-    indices(copyop(rhs.indices))
+    indices(copyop(rhs.indices)),
+    indexType(rhs.indexType)
 {
 }
 
