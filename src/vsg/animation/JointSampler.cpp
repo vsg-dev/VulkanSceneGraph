@@ -31,6 +31,7 @@ JointSampler::JointSampler()
 
 JointSampler::JointSampler(const JointSampler& rhs, const CopyOp& copyop) :
     Inherit(rhs, copyop),
+    jointMap(rhs.jointMap),
     jointMatrices(copyop(rhs.jointMatrices)),
     offsetMatrices(rhs.offsetMatrices),
     subgraph(copyop(rhs.subgraph))
@@ -72,6 +73,12 @@ double JointSampler::maxTime() const
 void JointSampler::read(Input& input)
 {
     AnimationSampler::read(input);
+
+    if (input.version_greater_equal(1, 1, 19))
+    {
+        input.read("jointMap", jointMap);
+    }
+
     input.read("jointMatrices", jointMatrices);
     input.readValues("offsetMatrices", offsetMatrices);
     input.read("subgraph", subgraph);
@@ -80,6 +87,12 @@ void JointSampler::read(Input& input)
 void JointSampler::write(Output& output) const
 {
     AnimationSampler::write(output);
+
+    if (output.version_greater_equal(1, 1, 19))
+    {
+        output.write("jointMap", jointMap);
+    }
+
     output.write("jointMatrices", jointMatrices);
     output.writeValues("offsetMatrices", offsetMatrices);
     output.write("subgraph", subgraph);
@@ -117,7 +130,26 @@ void JointSampler::apply(MatrixTransform& mt)
 void JointSampler::apply(Joint& joint)
 {
     auto matrix = _matrixStack.back() * joint.matrix;
-    jointMatrices->set(joint.index, mat4(matrix * offsetMatrices[joint.index]));
+
+    if (!jointMap.empty())
+    {
+        if (auto itr = jointMap.find(joint.index); itr != jointMap.end())
+        {
+            unsigned int index = itr->second;
+            jointMatrices->set(index, mat4(matrix * offsetMatrices[index]));
+        }
+    }
+    else
+    {
+        if (joint.index < jointMatrices->size())
+        {
+            jointMatrices->set(joint.index, mat4(matrix * offsetMatrices[joint.index]));
+        }
+        else
+        {
+            warn("JointSampler::apply(Joint& joint) joint.index = ", joint.index, ", outside of range jointMatrices, which has a size() = ", jointMatrices->size());
+        }
+    }
 
     if (!joint.children.empty())
     {

@@ -25,6 +25,7 @@ namespace vsg
         JointSampler();
         JointSampler(const JointSampler& rhs, const CopyOp& copyop = {});
 
+        std::map<unsigned int, unsigned int> jointMap;
         ref_ptr<mat4Array> jointMatrices;
         std::vector<dmat4> offsetMatrices;
         ref_ptr<Node> subgraph;
