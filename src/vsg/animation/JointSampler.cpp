@@ -76,7 +76,7 @@ void JointSampler::read(Input& input)
 
     if (input.version_greater_equal(1, 1, 19))
     {
-        input.read("jointMap", jointMap);
+        input.readValues("jointMap", jointMap);
     }
 
     input.read("jointMatrices", jointMatrices);
@@ -90,7 +90,7 @@ void JointSampler::write(Output& output) const
 
     if (output.version_greater_equal(1, 1, 19))
     {
-        output.write("jointMap", jointMap);
+        output.writeValues("jointMap", jointMap);
     }
 
     output.write("jointMatrices", jointMatrices);
