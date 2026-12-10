@@ -94,8 +94,10 @@ void ViewDescriptorSetLayout::compile(Context& context)
     if (!_viewDescriptorSetLayout && context.viewDependentState && context.viewDependentState->descriptorSetLayout)
     {
         _viewDescriptorSetLayout = context.viewDependentState->descriptorSetLayout;
-        _viewDescriptorSetLayout->compile(context);
     }
+
+    // The proxy shares the layout description across views, but each device needs its own VkDescriptorSetLayout.
+    if (_viewDescriptorSetLayout) _viewDescriptorSetLayout->compile(context);
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -66,6 +66,8 @@ namespace vsg
         void report(LogOutput& out) const;
 
     protected:
+        VkResult reserve(BufferInfo& bufferInfo, VkDeviceSize alignment, VkBufferUsageFlags bufferUsageFlags, VkSharingMode sharingMode, VkMemoryPropertyFlags memoryProperties);
+
         mutable std::mutex _mutex;
 
         // transfer data settings

@@ -174,7 +174,8 @@ void GraphicsPipeline::compile(Context& context)
 
         for (const auto& imp : _implementation)
         {
-            if (imp && vsg::compare_pointer_container(imp->_pipelineStates, combined_pipelineStates) == 0)
+            if (imp && imp->_device == context.device &&
+                vsg::compare_pointer_container(imp->_pipelineStates, combined_pipelineStates) == 0)
             {
                 _implementation[viewID] = imp;
                 return;

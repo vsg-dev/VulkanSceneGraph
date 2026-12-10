@@ -233,31 +233,40 @@ MemoryBufferPools::DeviceMemoryOffset MemoryBufferPools::reserveMemory(VkMemoryR
     return MemoryBufferPools::DeviceMemoryOffset(deviceMemory, reservedSlot.second);
 }
 
-VkResult MemoryBufferPools::reserve(const BufferInfoList& bufferInfos, VkDeviceSize alignment, VkBufferUsageFlags bufferUsageFlags, VkSharingMode sharingMode, VkMemoryPropertyFlags memoryProperties)
+VkResult MemoryBufferPools::reserve(BufferInfo& bufferInfo, VkDeviceSize alignment, VkBufferUsageFlags bufferUsageFlags, VkSharingMode sharingMode, VkMemoryPropertyFlags memoryProperties)
 {
-    bool allocationSuccess = true;
-
-    for (auto& bufferInfo : bufferInfos)
+    if (!bufferInfo.buffer)
     {
-        if (!bufferInfo->buffer)
-        {
-            if (allocationSuccess)
-            {
-                auto newBufferInfo = reserveBuffer(bufferInfo->data->dataSize(), alignment, bufferUsageFlags, sharingMode, memoryProperties);
-                if (newBufferInfo)
-                {
-                    bufferInfo->take(*newBufferInfo);
-                }
-                else
-                {
-                    debug("MemoryBufferPools::reserve() failed on ", bufferInfo, ", data = ", bufferInfo->data);
-                    allocationSuccess = false;
-                }
-            }
-        }
+        auto newBufferInfo = reserveBuffer(bufferInfo.data->dataSize(), alignment, bufferUsageFlags, sharingMode, memoryProperties);
+        if (!newBufferInfo) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+        bufferInfo.take(*newBufferInfo);
+        return VK_SUCCESS;
     }
 
-    return allocationSuccess ? VK_SUCCESS : VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    auto& buffer = *bufferInfo.buffer;
+    const auto deviceID = device->deviceID;
+    if (buffer.getDeviceMemory(deviceID)) return VK_SUCCESS;
+
+    // Keep the shared BufferInfo's offsets, and back its Buffer with local memory on this device.
+    buffer.compile(device);
+    auto requirements = buffer.getMemoryRequirements(deviceID);
+    auto [memory, offset] = reserveMemory(requirements, memoryProperties);
+    if (!memory) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+
+    auto result = buffer.bind(memory, offset);
+    if (result != VK_SUCCESS) memory->release(offset, requirements.size);
+    return result;
+}
+
+VkResult MemoryBufferPools::reserve(const BufferInfoList& bufferInfos, VkDeviceSize alignment, VkBufferUsageFlags bufferUsageFlags, VkSharingMode sharingMode, VkMemoryPropertyFlags memoryProperties)
+{
+    for (auto& bufferInfo : bufferInfos)
+    {
+        auto result = reserve(*bufferInfo, alignment, bufferUsageFlags, sharingMode, memoryProperties);
+        if (result != VK_SUCCESS) return result;
+    }
+
+    return VK_SUCCESS;
 }
 
 VkResult MemoryBufferPools::reserve(ResourceRequirements& requirements)
@@ -284,22 +293,11 @@ VkResult MemoryBufferPools::reserve(ResourceRequirements& requirements)
 
         for (auto& bufferInfo : bufferInfos)
         {
-            if (!bufferInfo->buffer)
+            if (!bufferInfo->buffer || !bufferInfo->buffer->getDeviceMemory(deviceID))
             {
                 if (allocationSuccess)
                 {
-                    debug("MemoryBufferPools::reserve(ResourceRequirements& requirements) properties.usageFlags = ", properties.usageFlags, ", alignment = ", alignment);
-
-                    auto newBufferInfo = reserveBuffer(bufferInfo->data->dataSize(), alignment, properties.usageFlags, properties.sharingMode, memoryPropertiesFlags);
-                    if (newBufferInfo)
-                    {
-                        bufferInfo->take(*newBufferInfo);
-                    }
-                    else
-                    {
-                        debug("MemoryBufferPools::reserve() failed on ", bufferInfo, ", data = ", bufferInfo->data);
-                        allocationSuccess = false;
-                    }
+                    allocationSuccess = reserve(*bufferInfo, alignment, properties.usageFlags, properties.sharingMode, memoryPropertiesFlags) == VK_SUCCESS;
                 }
 
                 if (!allocationSuccess)
