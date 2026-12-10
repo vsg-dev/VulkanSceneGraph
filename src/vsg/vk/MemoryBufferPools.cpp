@@ -76,13 +76,16 @@ VkDeviceSize MemoryBufferPools::computeBufferTotalReserved() const
 
 ref_ptr<BufferInfo> MemoryBufferPools::reserveBuffer(VkDeviceSize totalSize, VkDeviceSize alignment, VkBufferUsageFlags bufferUsageFlags, VkSharingMode sharingMode, VkMemoryPropertyFlags memoryPropertiesFlags)
 {
+    alignment = sharedBufferAlignment(bufferUsageFlags, alignment);
     ref_ptr<BufferInfo> bufferInfo = BufferInfo::create();
 
     {
         std::scoped_lock<std::mutex> lock(_mutex);
         for (auto& bufferFromPool : bufferPools)
         {
-            if (bufferFromPool->usage == bufferUsageFlags && bufferFromPool->size >= totalSize && bufferFromPool->maximumAvailableSpace() >= totalSize)
+            if (bufferFromPool->usage == bufferUsageFlags &&
+                bufferFromPool->getDeviceMemory(device->deviceID)->getMemoryPropertyFlags() == memoryPropertiesFlags &&
+                bufferFromPool->maximumAvailableSpace() >= totalSize)
             {
                 MemorySlots::OptionalOffset reservedBufferSlot = bufferFromPool->reserve(totalSize, alignment);
                 if (reservedBufferSlot.first)
@@ -129,7 +132,11 @@ ref_ptr<BufferInfo> MemoryBufferPools::reserveBuffer(VkDeviceSize totalSize, VkD
     }
 
     //debug(name, " : Allocated new buffer, MemoryBufferPools::reserveBuffer(", totalSize, ", ", alignment, ", ", bufferUsageFlags, ") ");
-    bufferInfo->buffer->bind(reservedMemorySlot.first, reservedMemorySlot.second);
+    if (bufferInfo->buffer->bind(reservedMemorySlot.first, reservedMemorySlot.second) != VK_SUCCESS)
+    {
+        reservedMemorySlot.first->release(reservedMemorySlot.second, memRequirements.size);
+        return {};
+    }
 
     //if (!bufferInfo->buffer->full())
     {
@@ -245,6 +252,8 @@ VkResult MemoryBufferPools::reserve(BufferInfo& bufferInfo, VkDeviceSize alignme
 
     auto& buffer = *bufferInfo.buffer;
     const auto deviceID = device->deviceID;
+    if ((bufferUsageFlags & (VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)) && bufferInfo.offset % alignment != 0)
+        return VK_ERROR_INITIALIZATION_FAILED;
     if (buffer.getDeviceMemory(deviceID)) return VK_SUCCESS;
 
     // Keep the shared BufferInfo's offsets, and back its Buffer with local memory on this device.
@@ -271,12 +280,15 @@ VkResult MemoryBufferPools::reserve(const BufferInfoList& bufferInfos, VkDeviceS
 
 VkResult MemoryBufferPools::reserve(ResourceRequirements& requirements)
 {
+    return reserve(requirements, requirements.dataTransferHint);
+}
+
+VkResult MemoryBufferPools::reserve(ResourceRequirements& requirements, DataTransferHint dataTransferHint)
+{
     //vsg::info("MemoryBufferPools::reserve(ResourceRequirements& requirements) { ");
 
     auto deviceID = device->deviceID;
     const auto& limits = device->getPhysicalDevice()->getProperties().limits;
-
-    VkMemoryPropertyFlags memoryPropertiesFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT; // VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 
     decltype(requirements.bufferInfos) failed_bufferInfos;
     decltype(requirements.imageInfos) failed_imageInfos;
@@ -291,19 +303,24 @@ VkResult MemoryBufferPools::reserve(ResourceRequirements& requirements)
         else if ((properties.usageFlags & VK_BUFFER_USAGE_STORAGE_BUFFER_BIT) != 0)
             alignment = limits.minStorageBufferOffsetAlignment;
 
+        const bool directUpload = dataTransferHint == COMPILE_TRAVERSAL_TRANSFER_DATA_AND_WAIT &&
+                                  (properties.usageFlags & (VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT));
+        VkMemoryPropertyFlags memoryPropertiesFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+        if (directUpload) memoryPropertiesFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+
         for (auto& bufferInfo : bufferInfos)
         {
-            if (!bufferInfo->buffer || !bufferInfo->buffer->getDeviceMemory(deviceID))
+            if (allocationSuccess)
             {
-                if (allocationSuccess)
-                {
-                    allocationSuccess = reserve(*bufferInfo, alignment, properties.usageFlags, properties.sharingMode, memoryPropertiesFlags) == VK_SUCCESS;
-                }
+                auto result = reserve(*bufferInfo, alignment, properties.usageFlags, properties.sharingMode, memoryPropertiesFlags);
+                if (result == VK_SUCCESS) continue;
+                if (result != VK_ERROR_OUT_OF_DEVICE_MEMORY) return result;
+                allocationSuccess = false;
+            }
 
-                if (!allocationSuccess)
-                {
-                    failed_bufferInfos[properties].insert(bufferInfo);
-                }
+            if (bufferInfo->requiresAllocation(deviceID))
+            {
+                failed_bufferInfos[properties].insert(bufferInfo);
             }
         }
     }

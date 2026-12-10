@@ -44,7 +44,7 @@ void UpdateGraphicsPipelines::apply(vsg::BindGraphicsPipeline& bindPipeline)
     auto pipeline = bindPipeline.pipeline;
     if (pipeline)
     {
-        pipeline->release(context->viewID);
+        pipeline->release(context->deviceID, context->viewID);
         pipeline->compile(*context);
     }
 }
@@ -130,7 +130,7 @@ void WindowResizeHandler::apply(vsg::BindGraphicsPipeline& bindPipeline)
         bool needToRegenerateGraphicsPipeline = !containsViewport(*graphicsPipeline);
         if (needToRegenerateGraphicsPipeline)
         {
-            graphicsPipeline->release(context->viewID);
+            graphicsPipeline->release(context->deviceID, context->viewID);
             graphicsPipeline->compile(*context);
         }
     }

@@ -156,15 +156,44 @@ void GraphicsPipeline::write(Output& output) const
     output.write("subpass", subpass);
 }
 
+VkPipeline GraphicsPipeline::validated_vk(uint32_t deviceID, uint32_t viewID) const
+{
+    if (deviceID >= _implementation.size()) return VK_NULL_HANDLE;
+    const auto& views = _implementation[deviceID];
+    return (viewID < views.size() && views[viewID]) ? views[viewID]->_pipeline : VK_NULL_HANDLE;
+}
+
+VkPipeline GraphicsPipeline::validated_vk(uint32_t viewID) const
+{
+    for (uint32_t deviceID = 0; deviceID < _implementation.size(); ++deviceID)
+    {
+        if (auto pipeline = validated_vk(deviceID, viewID)) return pipeline;
+    }
+    return VK_NULL_HANDLE;
+}
+
+void GraphicsPipeline::release(uint32_t deviceID, uint32_t viewID)
+{
+    if (deviceID >= _implementation.size()) return;
+    auto& views = _implementation[deviceID];
+    if (viewID < views.size()) views[viewID] = {};
+}
+
+void GraphicsPipeline::release(uint32_t viewID)
+{
+    for (uint32_t deviceID = 0; deviceID < _implementation.size(); ++deviceID) release(deviceID, viewID);
+}
+
 void GraphicsPipeline::compile(Context& context)
 {
     uint32_t viewID = context.viewID;
-    if (static_cast<uint32_t>(_implementation.size()) < (viewID + 1))
+    auto& views = _implementation[context.deviceID];
+    if (views.size() <= viewID)
     {
-        _implementation.resize(viewID + 1);
+        views.resize(viewID + 1);
     }
 
-    if (!_implementation[viewID])
+    if (!views[viewID])
     {
         GraphicsPipelineStates combined_pipelineStates;
         combined_pipelineStates.reserve(context.defaultPipelineStates.size() + pipelineStates.size() + context.overridePipelineStates.size());
@@ -172,12 +201,11 @@ void GraphicsPipeline::compile(Context& context)
         mergeGraphicsPipelineStates(context.mask, combined_pipelineStates, pipelineStates);
         mergeGraphicsPipelineStates(context.mask, combined_pipelineStates, context.overridePipelineStates);
 
-        for (const auto& imp : _implementation)
+        for (const auto& imp : views)
         {
-            if (imp && imp->_device == context.device &&
-                vsg::compare_pointer_container(imp->_pipelineStates, combined_pipelineStates) == 0)
+            if (imp && vsg::compare_pointer_container(imp->_pipelineStates, combined_pipelineStates) == 0)
             {
-                _implementation[viewID] = imp;
+                views[viewID] = imp;
                 return;
             }
         }
@@ -216,7 +244,7 @@ void GraphicsPipeline::compile(Context& context)
             shaderStage->compile(context);
         }
 
-        _implementation[viewID] = GraphicsPipeline::Implementation::create(context, context.device, context.renderPass, layout, stages, combined_pipelineStates, subpass);
+        views[viewID] = GraphicsPipeline::Implementation::create(context, context.device, context.renderPass, layout, stages, combined_pipelineStates, subpass);
     }
 }
 
@@ -312,7 +340,7 @@ void BindGraphicsPipeline::write(Output& output) const
 
 void BindGraphicsPipeline::record(CommandBuffer& commandBuffer) const
 {
-    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->vk(commandBuffer.viewID));
+    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->vk(commandBuffer.deviceID, commandBuffer.viewID));
     commandBuffer.setCurrentPipelineLayout(pipeline->layout);
 }
 

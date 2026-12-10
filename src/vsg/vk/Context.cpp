@@ -215,7 +215,10 @@ VkResult Context::reserve(ResourceRequirements& requirements)
 
     VkResult result = VK_SUCCESS;
 
-    if (deviceMemoryBufferPools->compileTraversalUseReserve) result = deviceMemoryBufferPools->reserve(requirements);
+    if (deviceMemoryBufferPools->compileTraversalUseReserve)
+    {
+        result = deviceMemoryBufferPools->reserve(requirements, transferTask ? COMPILE_TRAVERSAL_USE_TRANSFER_TASK : COMPILE_TRAVERSAL_TRANSFER_DATA_AND_WAIT);
+    }
 
     resourceRequirements.maxSlots.update(requirements.maxSlots);
 

@@ -33,7 +33,12 @@ namespace vsg
     public:
         ViewDescriptorSetLayout();
 
-        VkDescriptorSetLayout vk(uint32_t deviceID) const override { return _viewDescriptorSetLayout ? _viewDescriptorSetLayout->vk(deviceID) : 0; }
+        VkDescriptorSetLayout vk(uint32_t deviceID) const override
+        {
+            if (deviceID >= _viewDescriptorSetLayouts.size()) return VK_NULL_HANDLE;
+            const auto& layout = _viewDescriptorSetLayouts[deviceID];
+            return layout ? layout->vk(deviceID) : VK_NULL_HANDLE;
+        }
 
         int compare(const Object& rhs_object) const override;
 
@@ -43,7 +48,7 @@ namespace vsg
         void compile(Context& context) override;
 
     protected:
-        ref_ptr<DescriptorSetLayout> _viewDescriptorSetLayout;
+        vk_buffer<ref_ptr<DescriptorSetLayout>> _viewDescriptorSetLayouts;
     };
     VSG_type_name(vsg::ViewDescriptorSetLayout);
 
