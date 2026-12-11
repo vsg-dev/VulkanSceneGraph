@@ -91,11 +91,12 @@ void ViewDescriptorSetLayout::write(Output& output) const
 
 void ViewDescriptorSetLayout::compile(Context& context)
 {
-    if (!_viewDescriptorSetLayout && context.viewDependentState && context.viewDependentState->descriptorSetLayout)
+    auto& layout = _viewDescriptorSetLayouts[context.deviceID];
+    if (!layout && context.viewDependentState)
     {
-        _viewDescriptorSetLayout = context.viewDependentState->descriptorSetLayout;
-        _viewDescriptorSetLayout->compile(context);
+        layout = context.viewDependentState->descriptorSetLayout;
     }
+    if (layout) layout->compile(context);
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////
