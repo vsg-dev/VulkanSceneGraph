@@ -11,6 +11,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 </editor-fold> */
 
 #include <vsg/animation/Animation.h>
+#include <vsg/animation/Joint.h>
 #include <vsg/app/CommandGraph.h>
 #include <vsg/app/RecordTraversal.h>
 #include <vsg/app/View.h>
@@ -492,14 +493,6 @@ void RecordTraversal::apply(const CoordinateFrame& cf)
 
     state->modelviewMatrixStack.pop();
     state->dirty = true;
-}
-
-// Animation nodes
-void RecordTraversal::apply(const Joint&)
-{
-    CPU_INSTRUMENTATION_L2(instrumentation);
-
-    // non op for RiggedJoint as it's designed not to have any renderable children
 }
 
 void RecordTraversal::apply(const InstanceNode& instanceNode)

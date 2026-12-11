@@ -25,9 +25,7 @@ Joint::Joint() :
 Joint::Joint(const Joint& rhs, const CopyOp& copyop) :
     Inherit(rhs, copyop),
     index(rhs.index),
-    name(rhs.name),
-    matrix(rhs.matrix),
-    children(copyop(rhs.children))
+    name(rhs.name)
 {
 }
 
@@ -37,19 +35,22 @@ Joint::~Joint()
 
 int Joint::compare(const Object& rhs_object) const
 {
-    int result = Object::compare(rhs_object);
+    int result = MatrixTransform::compare(rhs_object);
     if (result != 0) return result;
 
     const auto& rhs = static_cast<decltype(*this)>(rhs_object);
     if ((result = compare_value(index, rhs.index)) != 0) return result;
-    if ((result = compare_value(name, rhs.name)) != 0) return result;
-    if ((result = compare_value(matrix, rhs.matrix)) != 0) return result;
-    return compare_pointer_container(children, rhs.children);
+    return compare_value(name, rhs.name);
 }
 
 void Joint::read(Input& input)
 {
     Node::read(input);
+
+    if (input.version_greater_equal(1, 1, 19))
+    {
+        input.read("subgraphRequiresLocalFrustum", subgraphRequiresLocalFrustum);
+    }
 
     input.read("index", index);
     input.read("name", name);
@@ -60,6 +61,11 @@ void Joint::read(Input& input)
 void Joint::write(Output& output) const
 {
     Node::write(output);
+
+    if (output.version_greater_equal(1, 1, 19))
+    {
+        output.write("subgraphRequiresLocalFrustum", subgraphRequiresLocalFrustum);
+    }
 
     output.write("index", index);
     output.write("name", name);

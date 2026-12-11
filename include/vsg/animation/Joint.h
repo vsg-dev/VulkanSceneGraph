@@ -12,13 +12,12 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 </editor-fold> */
 
-#include <vsg/maths/mat4.h>
-#include <vsg/nodes/Node.h>
+#include <vsg/nodes/MatrixTransform.h>
 
 namespace vsg
 {
 
-    class VSG_DECLSPEC Joint : public Inherit<Node, Joint>
+    class VSG_DECLSPEC Joint : public Inherit<MatrixTransform, Joint>
     {
     public:
         Joint();
@@ -26,29 +25,10 @@ namespace vsg
 
         unsigned int index = 0;
         std::string name;
-        dmat4 matrix;
-
-        using Children = std::vector<ref_ptr<Node>, allocator_affinity_nodes<ref_ptr<Node>>>;
-        Children children;
-
-        void addChild(vsg::ref_ptr<Node> child)
-        {
-            children.push_back(child);
-        }
 
     public:
         ref_ptr<Object> clone(const CopyOp& copyop = {}) const override { return Joint::create(*this, copyop); }
         int compare(const Object& rhs) const override;
-
-        template<class N, class V>
-        static void t_traverse(N& node, V& visitor)
-        {
-            for (auto& child : node.children) child->accept(visitor);
-        }
-
-        void traverse(Visitor& visitor) override { t_traverse(*this, visitor); }
-        void traverse(ConstVisitor& visitor) const override { t_traverse(*this, visitor); }
-        void traverse(RecordTraversal& visitor) const override { t_traverse(*this, visitor); }
 
         void read(Input& input) override;
         void write(Output& output) const override;
