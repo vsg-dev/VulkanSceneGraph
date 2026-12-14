@@ -28,6 +28,8 @@ namespace vsg
         std::map<unsigned int, unsigned int> jointMap;
         ref_ptr<mat4Array> jointMatrices;
         std::vector<dmat4> offsetMatrices;
+
+        std::vector<ref_ptr<Node>> nodePath;
         ref_ptr<Node> subgraph;
 
         void update(double time) override;

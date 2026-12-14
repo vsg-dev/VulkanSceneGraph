@@ -16,6 +16,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include <vsg/core/compare.h>
 #include <vsg/io/Input.h>
 #include <vsg/io/Output.h>
+#include <vsg/maths/transform.h>
 #include <vsg/nodes/MatrixTransform.h>
 #include <vsg/state/DescriptorBuffer.h>
 
@@ -34,6 +35,7 @@ JointSampler::JointSampler(const JointSampler& rhs, const CopyOp& copyop) :
     jointMap(rhs.jointMap),
     jointMatrices(copyop(rhs.jointMatrices)),
     offsetMatrices(rhs.offsetMatrices),
+    nodePath(copyop(rhs.nodePath)),
     subgraph(copyop(rhs.subgraph))
 {
 }
@@ -54,7 +56,17 @@ void JointSampler::update(double)
     if (!jointMatrices) return;
 
     _matrixStack.clear();
-    _matrixStack.push_back(dmat4());
+
+    if (nodePath.empty())
+    {
+        _matrixStack.emplace_back(dmat4{});
+    }
+    else
+    {
+        auto inherited_transform = vsg::computeTransform(nodePath);
+        _matrixStack.push_back(inherited_transform);
+    }
+
 
     if (subgraph)
     {
