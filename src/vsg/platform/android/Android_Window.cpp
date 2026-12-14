@@ -292,8 +292,9 @@ static jclass classKeyCharacterMap = nullptr;
 static jmethodID methodLoad = nullptr;
 static jmethodID methodGet = nullptr;
 
-static JNIEnv* getJNIEnvFromJavaVM(JavaVM* vm)
+static JNIEnv* getJNIEnvFromJavaVM(JavaVM* vm, bool& attached)
 {
+    attached = false;
     assert(vm);
     JNIEnv* env = nullptr;
     jint ret = vm->GetEnv((void**)&env, JNI_VERSION_1_6);
@@ -306,6 +307,7 @@ static JNIEnv* getJNIEnvFromJavaVM(JavaVM* vm)
             vsg::error("Failed to attach thread：ret=", ret);
             return nullptr;
         }
+        attached = true;
     }
     else if (ret != JNI_OK)
     {
@@ -318,7 +320,8 @@ static JNIEnv* getJNIEnvFromJavaVM(JavaVM* vm)
 void KeyboardMap::initializeKeyCharacterMap(void* vm)
 {
     javaVM = static_cast<JavaVM*>(vm);
-    JNIEnv* env = getJNIEnvFromJavaVM(javaVM);
+    bool attached = false;
+    JNIEnv* env = getJNIEnvFromJavaVM(javaVM, attached);
     if (!env)
         return;
 
@@ -331,20 +334,25 @@ void KeyboardMap::initializeKeyCharacterMap(void* vm)
     methodLoad = env->GetStaticMethodID(classKeyCharacterMap, "load", "(I)Landroid/view/KeyCharacterMap;");
     methodGet = env->GetMethodID(classKeyCharacterMap, "get", "(II)I");
     assert(methodLoad && methodGet);
+
+    if (attached)
+        javaVM->DetachCurrentThread();
 }
 
 void KeyboardMap::releaseKeyCharacterMap()
 {
     if (classKeyCharacterMap)
     {
-        JNIEnv* env = getJNIEnvFromJavaVM(javaVM);
+        bool attached = false;
+        JNIEnv* env = getJNIEnvFromJavaVM(javaVM, attached);
         if (env)
         {
             env->DeleteGlobalRef(classKeyCharacterMap);
             classKeyCharacterMap = nullptr;
         }
 
-        javaVM->DetachCurrentThread();
+        if (attached)
+            javaVM->DetachCurrentThread();
     }
 }
 
@@ -356,25 +364,30 @@ int32_t KeyboardMap::getUnicodeChar(int32_t keyCode, int32_t metaState)
         return 0;
     }
 
-    JNIEnv* env = getJNIEnvFromJavaVM(javaVM);
+    bool attached = false;
+    JNIEnv* env = getJNIEnvFromJavaVM(javaVM, attached);
     if (!env)
         return 0;
 
+    int32_t unicode = 0;
     jobject kcmInstance = env->CallStaticObjectMethod(classKeyCharacterMap, methodLoad, 0);
     if (env->ExceptionCheck() || !kcmInstance)
     {
         env->ExceptionClear();
-        return 0;
     }
-
-    int32_t unicode = env->CallIntMethod(kcmInstance, methodGet, keyCode, metaState);
-    if (env->ExceptionCheck())
+    else
     {
-        env->ExceptionClear();
-        unicode = 0;
+        unicode = env->CallIntMethod(kcmInstance, methodGet, keyCode, metaState);
+        if (env->ExceptionCheck())
+        {
+            env->ExceptionClear();
+            unicode = 0;
+        }
+        env->DeleteLocalRef(kcmInstance);
     }
 
-    env->DeleteLocalRef(kcmInstance);
+    if (attached)
+        javaVM->DetachCurrentThread();
     return unicode;
 }
 
