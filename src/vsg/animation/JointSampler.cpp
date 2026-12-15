@@ -67,7 +67,6 @@ void JointSampler::update(double)
         _matrixStack.push_back(inherited_transform);
     }
 
-
     if (subgraph)
     {
         subgraph->accept(*this);
