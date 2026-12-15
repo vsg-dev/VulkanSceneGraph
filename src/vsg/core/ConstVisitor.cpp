@@ -750,7 +750,7 @@ void ConstVisitor::apply(const CameraSampler& sampler)
 }
 void ConstVisitor::apply(const Joint& value)
 {
-    apply(static_cast<const Node&>(value));
+    apply(static_cast<const MatrixTransform&>(value));
 }
 
 ////////////////////////////////////////////////////////////////////////////////
