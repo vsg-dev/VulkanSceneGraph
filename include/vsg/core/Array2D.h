@@ -21,6 +21,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include <vsg/io/Input.h>
 #include <vsg/io/Output.h>
 
+#include <cstdlib>
+
 #define VSG_array2D(N, T) \
     using N = Array2D<T>; \
     template<>            \
