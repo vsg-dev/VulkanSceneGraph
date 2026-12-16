@@ -21,6 +21,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include <cassert>
 #include <ctime>
 
+#include <jni.h>
+
 using namespace vsg;
 using namespace vsgAndroid;
 
