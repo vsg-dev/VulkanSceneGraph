@@ -15,9 +15,19 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include <vsg/state/Buffer.h>
 #include <vsg/vk/Context.h>
 
+#include <numeric>
+
 #define REPORT_STATS 1
 
 using namespace vsg;
+
+VkDeviceSize vsg::sharedBufferAlignment(VkBufferUsageFlags usage, VkDeviceSize alignment)
+{
+    // Vulkan caps uniform and storage buffer descriptor offset alignment at 256 bytes.
+    if (VSG_MAX_DEVICES > 1 && (usage & (VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)))
+        return std::lcm(alignment, VkDeviceSize{256});
+    return alignment;
+}
 
 void Buffer::VulkanData::release()
 {

@@ -80,6 +80,9 @@ namespace vsg
     };
     VSG_type_name(vsg::Buffer);
 
+    /// Alignment for a new buffer slice whose offset will be shared across devices.
+    extern VSG_DECLSPEC VkDeviceSize sharedBufferAlignment(VkBufferUsageFlags usage, VkDeviceSize alignment);
+
     extern VSG_DECLSPEC ref_ptr<Buffer> createBufferAndMemory(Device* device, VkDeviceSize in_size, VkBufferUsageFlags in_usage, VkSharingMode in_sharingMode, VkMemoryPropertyFlags memoryProperties, void* pNextAllocInfo = nullptr);
 
 } // namespace vsg

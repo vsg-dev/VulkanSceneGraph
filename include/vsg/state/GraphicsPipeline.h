@@ -60,11 +60,13 @@ namespace vsg
 
         GraphicsPipeline(PipelineLayout* pipelineLayout, const ShaderStages& shaderStages, const GraphicsPipelineStates& pipelineStates, uint32_t subpass = 0);
 
-        /// return the Vulkan Pipeline for specified viewID.
-        VkPipeline vk(uint32_t viewID) const { return _implementation[viewID]->_pipeline; }
+        /// Return the Vulkan pipeline compiled for this device and view.
+        VkPipeline vk(uint32_t deviceID, uint32_t viewID) const { return _implementation[deviceID][viewID]->_pipeline; }
+        VkPipeline validated_vk(uint32_t deviceID, uint32_t viewID) const;
 
-        /// variant of vk(viewID) method that is slower but adds validation of the viewID parameter
-        VkPipeline validated_vk(uint32_t viewID) const { return (viewID < _implementation.size()) ? (_implementation[viewID] ? _implementation[viewID]->_pipeline : 0) : 0; }
+        /// Look up a view without specifying a device. For shared view IDs, return the first compiled pipeline in device ID order.
+        VkPipeline vk(uint32_t viewID) const { return validated_vk(viewID); }
+        VkPipeline validated_vk(uint32_t viewID) const;
 
         /// VkGraphicsPipelineCreateInfo settings
         ShaderStages stages;
@@ -81,10 +83,8 @@ namespace vsg
         void compile(Context& context);
 
         // remove the local reference to the Vulkan implementation
-        void release(uint32_t viewID)
-        {
-            if (viewID < static_cast<uint32_t>(_implementation.size())) _implementation[viewID] = {};
-        }
+        void release(uint32_t deviceID, uint32_t viewID);
+        void release(uint32_t viewID);
         void release() { _implementation.clear(); }
 
     protected:
@@ -102,7 +102,7 @@ namespace vsg
             ref_ptr<Device> _device;
         };
 
-        std::vector<ref_ptr<Implementation>> _implementation;
+        vk_buffer<std::vector<ref_ptr<Implementation>>> _implementation;
     };
     VSG_type_name(vsg::GraphicsPipeline);
 
