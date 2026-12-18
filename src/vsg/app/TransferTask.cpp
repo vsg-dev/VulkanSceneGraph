@@ -877,4 +877,6 @@ void vsg::transferImageData(ref_ptr<ImageView> imageView, VkImageLayout targetIm
                              0, nullptr,
                              1, &postCopyBarrier);
     }
+
+    image->setFinalLayout(targetImageLayout);
 }

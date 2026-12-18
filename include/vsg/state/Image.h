@@ -67,6 +67,9 @@ namespace vsg
         /// return true if the Image's data has been modified and should be copied to the buffer, updating the device specific ModifiedCount to the Data's ModifiedCount.
         bool syncModifiedCount(uint32_t deviceID) { return data && data->getModifiedCount(_vulkanData[deviceID].copiedModifiedCount); }
 
+        VkImageLayout getFinalLayout() const { return _finalLayout; }
+        void setFinalLayout(VkImageLayout layout) { _finalLayout = layout; }
+
         virtual VkResult compile(Device* device);
         virtual VkResult compile(Context& context);
         virtual VkResult compile(MemoryBufferPools& memoryBufferPools);
@@ -88,6 +91,9 @@ namespace vsg
         };
 
         vk_buffer<VulkanData> _vulkanData;
+
+    private:
+        VkImageLayout _finalLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     };
     VSG_type_name(vsg::Image);
 
