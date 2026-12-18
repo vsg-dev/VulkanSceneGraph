@@ -16,6 +16,34 @@ using namespace vsg;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 //
+// FrustumProjection
+//
+void FrustumProjection::read(Input& input)
+{
+    ProjectionMatrix::read(input);
+
+    input.read("fovLeft", fovLeft);
+    input.read("fovRight", fovRight);
+    input.read("fovBottom", fovBottom);
+    input.read("fovTop", fovTop);
+    input.read("nearDistance", nearDistance);
+    input.read("farDistance", farDistance);
+}
+
+void FrustumProjection::write(Output& output) const
+{
+    ProjectionMatrix::write(output);
+
+    output.write("fovLeft", fovLeft);
+    output.write("fovRight", fovRight);
+    output.write("fovBottom", fovBottom);
+    output.write("fovTop", fovTop);
+    output.write("nearDistance", nearDistance);
+    output.write("farDistance", farDistance);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+//
 // Perspective
 //
 void Perspective::read(Input& input)
