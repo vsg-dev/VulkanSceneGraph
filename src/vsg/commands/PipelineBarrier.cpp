@@ -107,10 +107,22 @@ void PipelineBarrier::record(CommandBuffer& commandBuffer) const
     {
         bufferMemoryBarriers[i]->assign(commandBuffer, vk_bufferMemoryBarriers[i]);
     }
+
+    uint32_t validImageBarrierCnt = 0;
     auto vk_imageMemoryBarriers = scratchMemory.allocate<VkImageMemoryBarrier>(imageMemoryBarriers.size());
-    for (size_t i = 0; i < imageMemoryBarriers.size(); ++i)
+    for (auto& barrier : imageMemoryBarriers)
     {
-        imageMemoryBarriers[i]->assign(commandBuffer, vk_imageMemoryBarriers[i]);
+        if (barrier->image && barrier->newLayout == barrier->image->getFinalLayout())
+            continue;
+
+        barrier->assign(commandBuffer, vk_imageMemoryBarriers[validImageBarrierCnt++]);
+    }
+
+    auto noBarrier = ((memoryBarriers.size() + bufferMemoryBarriers.size() + validImageBarrierCnt) == 0);
+    if (noBarrier)
+    {
+        scratchMemory.release();
+        return;
     }
 
     vkCmdPipelineBarrier(
@@ -122,8 +134,14 @@ void PipelineBarrier::record(CommandBuffer& commandBuffer) const
         vk_memoryBarriers,
         static_cast<uint32_t>(bufferMemoryBarriers.size()),
         vk_bufferMemoryBarriers,
-        static_cast<uint32_t>(imageMemoryBarriers.size()),
+        validImageBarrierCnt,
         vk_imageMemoryBarriers);
 
     scratchMemory.release();
+
+    for (auto& barrier : imageMemoryBarriers)
+    {
+        if (barrier->image)
+            barrier->image->setFinalLayout(barrier->newLayout);
+    }
 }
