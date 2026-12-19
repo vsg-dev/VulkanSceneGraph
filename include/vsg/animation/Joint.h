@@ -13,10 +13,12 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 </editor-fold> */
 
 #include <vsg/nodes/MatrixTransform.h>
+#include <vsg/io/Logger.h>
 
 namespace vsg
 {
 
+    /// Joint transform node for specify skinning matrices transform matrices
     class VSG_DECLSPEC Joint : public Inherit<MatrixTransform, Joint>
     {
     public:
@@ -25,6 +27,7 @@ namespace vsg
 
         unsigned int index = 0;
         std::string name;
+        bool doRecordTraversal = false;
 
     public:
         ref_ptr<Object> clone(const CopyOp& copyop = {}) const override { return Joint::create(*this, copyop); }
@@ -33,9 +36,34 @@ namespace vsg
         void read(Input& input) override;
         void write(Output& output) const override;
 
+        using MatrixTransform::traverse;
+
+        void traverse(RecordTraversal& rt) const override
+        {
+            if (doRecordTraversal)
+            {
+                for (auto& child : children) child->accept(rt);
+            }
+        }
+
     protected:
         ~Joint() override;
     };
     VSG_type_name(vsg::Joint);
+
+    /// Utiliy, used by loaders, that traverses the subgraph and set/unset the Joint::doRecordTraversal value based on whether it's subgraph contains Commands that will require being traversed by the RecordTraversal
+    class VSG_DECLSPEC JointContainsRendering : public Inherit<Visitor, JointContainsRendering>
+    {
+    public:
+
+        size_t renderableCount = 0;
+
+        void apply(Node& node) override;
+        void apply(Command& command) override;
+        void apply(StateGroup& sg) override;
+        void apply(Light& light) override;
+        void apply(Joint& joint) override;
+    };
+    VSG_type_name(vsg::JointContainsRendering);
 
 } // namespace vsg

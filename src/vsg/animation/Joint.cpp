@@ -12,11 +12,17 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 #include <vsg/animation/Joint.h>
 #include <vsg/core/compare.h>
+#include <vsg/nodes/StateGroup.h>
+#include <vsg/lighting/Light.h>
 #include <vsg/io/Input.h>
 #include <vsg/io/Output.h>
 
 using namespace vsg;
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+//
+// Joint
+//
 Joint::Joint() :
     Inherit()
 {
@@ -25,7 +31,8 @@ Joint::Joint() :
 Joint::Joint(const Joint& rhs, const CopyOp& copyop) :
     Inherit(rhs, copyop),
     index(rhs.index),
-    name(rhs.name)
+    name(rhs.name),
+    doRecordTraversal(rhs.doRecordTraversal)
 {
 }
 
@@ -50,6 +57,7 @@ void Joint::read(Input& input)
     if (input.version_greater_equal(1, 1, 19))
     {
         input.read("subgraphRequiresLocalFrustum", subgraphRequiresLocalFrustum);
+        input.read("doRecordTraversal", doRecordTraversal);
     }
 
     input.read("index", index);
@@ -71,4 +79,41 @@ void Joint::write(Output& output) const
     output.write("name", name);
     output.write("matrix", matrix);
     output.writeObjects("children", children);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+//
+// JointContainsRendering
+//
+void JointContainsRendering::apply(Node& node)
+{
+    node.traverse(*this);
+}
+
+void JointContainsRendering::apply(Command&)
+{
+    ++renderableCount;
+}
+
+void JointContainsRendering::apply(StateGroup& sg)
+{
+    ++renderableCount;
+
+    sg.traverse(*this);
+}
+
+void JointContainsRendering::apply(Light& light)
+{
+    ++renderableCount;
+
+    light.traverse(*this);
+}
+
+void JointContainsRendering::apply(Joint& joint)
+{
+    auto beforeCount = renderableCount;
+
+    joint.traverse(*this);
+
+    joint.doRecordTraversal = (renderableCount > beforeCount);
 }
