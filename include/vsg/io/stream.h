@@ -29,6 +29,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include <vsg/utils/CoordinateSpace.h>
 
 #include <istream>
+#include <list>
 #include <map>
 #include <ostream>
 #include <set>
@@ -343,6 +344,27 @@ namespace vsg
             for (size_t i = 1; i < values.size(); ++i)
             {
                 output << ", " << values[i];
+            }
+
+            output << " }";
+        }
+        return output;
+    }
+    /// output stream support for std::vector<T>
+    template<typename T>
+    std::ostream& operator<<(std::ostream& output, const std::list<T>& values)
+    {
+        if (values.empty())
+            output << "{}";
+        else
+        {
+            output << "{ ";
+
+            auto itr = values.begin();
+            output << *itr++;
+            for (; itr != values.end(); ++itr)
+            {
+                output << ", " << *itr;
             }
 
             output << " }";

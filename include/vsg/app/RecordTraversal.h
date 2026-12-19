@@ -38,7 +38,6 @@ namespace vsg
     class Transform;
     class MatrixTransform;
     class CoordinateFrame;
-    class Joint;
     class TileDatabase;
     class VertexDraw;
     class VertexIndexDraw;
@@ -144,9 +143,6 @@ namespace vsg
         void apply(const Transform& transform);
         void apply(const MatrixTransform& mt);
         void apply(const CoordinateFrame& cf);
-
-        // Animation nodes
-        void apply(const Joint& joint);
 
         // instance nodes
         void apply(const InstanceNode& instanceNode);
