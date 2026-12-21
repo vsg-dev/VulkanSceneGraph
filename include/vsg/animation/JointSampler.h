@@ -25,15 +25,26 @@ namespace vsg
         JointSampler();
         JointSampler(const JointSampler& rhs, const CopyOp& copyop = {});
 
-        std::map<unsigned int, unsigned int> jointMap;
+        /// jointMatrices that are filled in by the JointSampler::update() and passed to the GPU for skinning
         ref_ptr<mat4Array> jointMatrices;
+
+        /// vector of offset matrices multiplied by Joint transforms to provide the final jointMatrices values.
         std::vector<dmat4> offsetMatrices;
 
+        /// map of Joint::index to index into the jointMatrices & offsetMatrices
+        std::map<unsigned int, unsigned int> jointMap;
+
+        /// parental path to the subgraph node that needs to be included when accumulating transforms for final jointMatrices values
         std::vector<ref_ptr<Node>> nodePath;
+
+        /// subgraph that contains the Joints that need to be traversed to accumulate the joint transforms for final jointMatrices values
         ref_ptr<Node> subgraph;
 
+        /// update the jointMatrices by traversing the subgraph node.
         void update(double time) override;
-        double maxTime() const override;
+
+        /// maxTime() isn't relevant to JointSampler so just return 0.0
+        double maxTime() const { return 0.0; }
 
     public:
         ref_ptr<Object> clone(const CopyOp& copyop = {}) const override { return JointSampler::create(*this, copyop); }

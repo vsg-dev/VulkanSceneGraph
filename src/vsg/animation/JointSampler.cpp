@@ -32,9 +32,9 @@ JointSampler::JointSampler()
 
 JointSampler::JointSampler(const JointSampler& rhs, const CopyOp& copyop) :
     Inherit(rhs, copyop),
-    jointMap(rhs.jointMap),
     jointMatrices(copyop(rhs.jointMatrices)),
     offsetMatrices(rhs.offsetMatrices),
+    jointMap(rhs.jointMap),
     nodePath(copyop(rhs.nodePath)),
     subgraph(copyop(rhs.subgraph))
 {
@@ -46,8 +46,9 @@ int JointSampler::compare(const Object& rhs_object) const
     if (result != 0) return result;
 
     const auto& rhs = static_cast<decltype(*this)>(rhs_object);
-    if ((result = compare_pointer(jointMatrices, rhs.jointMatrices)) != 0) return result;
     if ((result = compare_value_container(offsetMatrices, rhs.offsetMatrices)) != 0) return result;
+    if ((result = compare_map(jointMap, rhs.jointMap)) != 0) return result;
+    if ((result = compare_pointer_container(nodePath, rhs.nodePath)) != 0) return result;
     return compare_pointer(subgraph, rhs.subgraph);
 }
 
@@ -73,12 +74,6 @@ void JointSampler::update(double)
     }
 
     jointMatrices->dirty();
-}
-
-double JointSampler::maxTime() const
-{
-    double maxTime = 0.0;
-    return maxTime;
 }
 
 void JointSampler::read(Input& input)
