@@ -16,6 +16,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include <vsg/core/compare.h>
 #include <vsg/io/Input.h>
 #include <vsg/io/Output.h>
+#include <vsg/maths/transform.h>
 #include <vsg/nodes/MatrixTransform.h>
 #include <vsg/state/DescriptorBuffer.h>
 
@@ -33,6 +34,8 @@ JointSampler::JointSampler(const JointSampler& rhs, const CopyOp& copyop) :
     Inherit(rhs, copyop),
     jointMatrices(copyop(rhs.jointMatrices)),
     offsetMatrices(rhs.offsetMatrices),
+    jointMap(rhs.jointMap),
+    nodePath(copyop(rhs.nodePath)),
     subgraph(copyop(rhs.subgraph))
 {
 }
@@ -43,8 +46,9 @@ int JointSampler::compare(const Object& rhs_object) const
     if (result != 0) return result;
 
     const auto& rhs = static_cast<decltype(*this)>(rhs_object);
-    if ((result = compare_pointer(jointMatrices, rhs.jointMatrices)) != 0) return result;
     if ((result = compare_value_container(offsetMatrices, rhs.offsetMatrices)) != 0) return result;
+    if ((result = compare_map(jointMap, rhs.jointMap)) != 0) return result;
+    if ((result = compare_pointer_container(nodePath, rhs.nodePath)) != 0) return result;
     return compare_pointer(subgraph, rhs.subgraph);
 }
 
@@ -53,7 +57,16 @@ void JointSampler::update(double)
     if (!jointMatrices) return;
 
     _matrixStack.clear();
-    _matrixStack.push_back(dmat4());
+
+    if (nodePath.empty())
+    {
+        _matrixStack.emplace_back(dmat4{});
+    }
+    else
+    {
+        auto inherited_transform = vsg::computeTransform(nodePath);
+        _matrixStack.push_back(inherited_transform);
+    }
 
     if (subgraph)
     {
@@ -63,15 +76,16 @@ void JointSampler::update(double)
     jointMatrices->dirty();
 }
 
-double JointSampler::maxTime() const
-{
-    double maxTime = 0.0;
-    return maxTime;
-}
-
 void JointSampler::read(Input& input)
 {
     AnimationSampler::read(input);
+
+    if (input.version_greater_equal(1, 1, 19))
+    {
+        input.readValues("jointMap", jointMap);
+        input.readObjects("nodePath", nodePath);
+    }
+
     input.read("jointMatrices", jointMatrices);
     input.readValues("offsetMatrices", offsetMatrices);
     input.read("subgraph", subgraph);
@@ -80,6 +94,13 @@ void JointSampler::read(Input& input)
 void JointSampler::write(Output& output) const
 {
     AnimationSampler::write(output);
+
+    if (output.version_greater_equal(1, 1, 19))
+    {
+        output.writeValues("jointMap", jointMap);
+        output.writeObjects("nodePath", nodePath);
+    }
+
     output.write("jointMatrices", jointMatrices);
     output.writeValues("offsetMatrices", offsetMatrices);
     output.write("subgraph", subgraph);
@@ -117,7 +138,22 @@ void JointSampler::apply(MatrixTransform& mt)
 void JointSampler::apply(Joint& joint)
 {
     auto matrix = _matrixStack.back() * joint.matrix;
-    jointMatrices->set(joint.index, mat4(matrix * offsetMatrices[joint.index]));
+
+    if (jointMap.empty())
+    {
+        if (joint.index < jointMatrices->size())
+        {
+            jointMatrices->set(joint.index, mat4(matrix * offsetMatrices[joint.index]));
+        }
+    }
+    else
+    {
+        if (auto itr = jointMap.find(joint.index); itr != jointMap.end())
+        {
+            unsigned int index = itr->second;
+            jointMatrices->set(index, mat4(matrix * offsetMatrices[index]));
+        }
+    }
 
     if (!joint.children.empty())
     {

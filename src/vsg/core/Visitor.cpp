@@ -750,7 +750,7 @@ void Visitor::apply(CameraSampler& sampler)
 }
 void Visitor::apply(Joint& value)
 {
-    apply(static_cast<Node&>(value));
+    apply(static_cast<MatrixTransform&>(value));
 }
 
 ////////////////////////////////////////////////////////////////////////////////

@@ -12,13 +12,13 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 </editor-fold> */
 
-#include <vsg/maths/mat4.h>
-#include <vsg/nodes/Node.h>
+#include <vsg/nodes/MatrixTransform.h>
 
 namespace vsg
 {
 
-    class VSG_DECLSPEC Joint : public Inherit<Node, Joint>
+    /// Joint transform node for specify skinning matrices transform matrices
+    class VSG_DECLSPEC Joint : public Inherit<MatrixTransform, Joint>
     {
     public:
         Joint();
@@ -26,36 +26,42 @@ namespace vsg
 
         unsigned int index = 0;
         std::string name;
-        dmat4 matrix;
-
-        using Children = std::vector<ref_ptr<Node>, allocator_affinity_nodes<ref_ptr<Node>>>;
-        Children children;
-
-        void addChild(vsg::ref_ptr<Node> child)
-        {
-            children.push_back(child);
-        }
+        bool doRecordTraversal = false;
 
     public:
         ref_ptr<Object> clone(const CopyOp& copyop = {}) const override { return Joint::create(*this, copyop); }
         int compare(const Object& rhs) const override;
 
-        template<class N, class V>
-        static void t_traverse(N& node, V& visitor)
-        {
-            for (auto& child : node.children) child->accept(visitor);
-        }
-
-        void traverse(Visitor& visitor) override { t_traverse(*this, visitor); }
-        void traverse(ConstVisitor& visitor) const override { t_traverse(*this, visitor); }
-        void traverse(RecordTraversal& visitor) const override { t_traverse(*this, visitor); }
-
         void read(Input& input) override;
         void write(Output& output) const override;
+
+        using MatrixTransform::traverse;
+
+        void traverse(RecordTraversal& rt) const override
+        {
+            if (doRecordTraversal)
+            {
+                for (auto& child : children) child->accept(rt);
+            }
+        }
 
     protected:
         ~Joint() override;
     };
     VSG_type_name(vsg::Joint);
+
+    /// Utiliy, used by loaders, that traverses the subgraph and set/unset the Joint::doRecordTraversal value based on whether it's subgraph contains Commands that will require being traversed by the RecordTraversal
+    class VSG_DECLSPEC JointContainsRendering : public Inherit<Visitor, JointContainsRendering>
+    {
+    public:
+        size_t renderableCount = 0;
+
+        void apply(Node& node) override;
+        void apply(Command& command) override;
+        void apply(StateGroup& sg) override;
+        void apply(Light& light) override;
+        void apply(Joint& joint) override;
+    };
+    VSG_type_name(vsg::JointContainsRendering);
 
 } // namespace vsg
