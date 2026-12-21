@@ -47,7 +47,8 @@ int Joint::compare(const Object& rhs_object) const
 
     const auto& rhs = static_cast<decltype(*this)>(rhs_object);
     if ((result = compare_value(index, rhs.index)) != 0) return result;
-    return compare_value(name, rhs.name);
+    if ((result = compare_value(name, rhs.name)) != 0) return result;
+    return compare_value(doRecordTraversal, rhs.doRecordTraversal);
 }
 
 void Joint::read(Input& input)
@@ -73,6 +74,7 @@ void Joint::write(Output& output) const
     if (output.version_greater_equal(1, 1, 19))
     {
         output.write("subgraphRequiresLocalFrustum", subgraphRequiresLocalFrustum);
+        output.write("doRecordTraversal", doRecordTraversal);
     }
 
     output.write("index", index);
