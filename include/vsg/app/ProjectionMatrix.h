@@ -45,6 +45,68 @@ namespace vsg
     };
     VSG_type_name(vsg::ProjectionMatrix);
 
+    /// FrustumProjection is a ProjectionMatrix that implements the frustum model for setting the projection matrix.
+    class VSG_DECLSPEC FrustumProjection : public Inherit<ProjectionMatrix, FrustumProjection>
+    {
+    public:
+        FrustumProjection() :
+            fovLeft(-30.0), fovRight(30.0), fovBottom(-30.0), fovTop(30.0), nearDistance(1.0), farDistance(10000.0)
+        {
+        }
+
+        FrustumProjection(double leftDeg, double rightDeg, double bottomDeg, double topDeg, double zNear, double zFar) :
+            fovLeft(leftDeg), fovRight(rightDeg), fovBottom(bottomDeg), fovTop(topDeg), nearDistance(zNear), farDistance(zFar)
+        {
+        }
+
+        explicit FrustumProjection(const FrustumProjection& p, const CopyOp& copyop = {}) :
+            Inherit(p, copyop),
+            fovLeft(p.fovLeft),
+            fovRight(p.fovRight),
+            fovBottom(p.fovBottom),
+            fovTop(p.fovTop),
+            nearDistance(p.nearDistance),
+            farDistance(p.farDistance)
+        {
+        }
+
+        ref_ptr<Object> clone(const CopyOp& copyop = {}) const override { return FrustumProjection::create(*this, copyop); }
+
+        dmat4 transform() const override {
+            double left = nearDistance * std::tan(radians(fovLeft));
+            double right = nearDistance * std::tan(radians(fovRight));
+            double bottom = nearDistance * std::tan(radians(fovBottom));
+            double top = nearDistance * std::tan(radians(fovTop));
+
+            return perspective(left, right, bottom, top, nearDistance, farDistance);
+        }
+
+        void changeExtent(const VkExtent2D& prevExtent, const VkExtent2D& newExtent) override
+        {
+            double oldRatio = static_cast<double>(prevExtent.width) / static_cast<double>(prevExtent.height);
+            double newRatio = static_cast<double>(newExtent.width) / static_cast<double>(newExtent.height);
+            double s = (newRatio / oldRatio);
+
+            double left = s * std::tan(radians(fovLeft));
+            double right = s * std::tan(radians(fovRight));
+            fovLeft = degrees(std::atan(left));
+            fovRight = degrees(std::atan(right));
+        }
+
+        double fovLeft;
+        double fovRight;
+        double fovBottom;
+        double fovTop;
+        double nearDistance;
+        double farDistance;
+
+    public:
+        void read(Input& input) override;
+        void write(Output& output) const override;
+    };
+    VSG_type_name(vsg::FrustumProjection);
+
+
     /// Perspective is a ProjectionMatrix that implements the gluPerspective model for setting the projection matrix.
     class VSG_DECLSPEC Perspective : public Inherit<ProjectionMatrix, Perspective>
     {
