@@ -12,8 +12,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 </editor-fold> */
 
-#include <vsg/nodes/MatrixTransform.h>
 #include <vsg/io/Logger.h>
+#include <vsg/nodes/MatrixTransform.h>
 
 namespace vsg
 {
@@ -55,7 +55,6 @@ namespace vsg
     class VSG_DECLSPEC JointContainsRendering : public Inherit<Visitor, JointContainsRendering>
     {
     public:
-
         size_t renderableCount = 0;
 
         void apply(Node& node) override;
