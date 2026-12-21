@@ -144,23 +144,19 @@ void JointSampler::apply(Joint& joint)
 {
     auto matrix = _matrixStack.back() * joint.matrix;
 
-    if (!jointMap.empty())
-    {
-        if (auto itr = jointMap.find(joint.index); itr != jointMap.end())
-        {
-            unsigned int index = itr->second;
-            jointMatrices->set(index, mat4(matrix * offsetMatrices[index]));
-        }
-    }
-    else
+    if (jointMap.empty())
     {
         if (joint.index < jointMatrices->size())
         {
             jointMatrices->set(joint.index, mat4(matrix * offsetMatrices[joint.index]));
         }
-        else
+    }
+    else
+    {
+        if (auto itr = jointMap.find(joint.index); itr != jointMap.end())
         {
-            warn("JointSampler::apply(Joint& joint) joint.index = ", joint.index, ", outside of range jointMatrices, which has a size() = ", jointMatrices->size());
+            unsigned int index = itr->second;
+            jointMatrices->set(index, mat4(matrix * offsetMatrices[index]));
         }
     }
 
