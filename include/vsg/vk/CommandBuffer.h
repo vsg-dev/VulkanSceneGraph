@@ -84,7 +84,7 @@ namespace vsg
     using CommandBuffers = std::vector<ref_ptr<CommandBuffer>>;
 
     /// Thread safe container class
-    class RecordedCommandBuffers : public Inherit<Object, RecordedCommandBuffers>
+    class VSG_DECLSPEC RecordedCommandBuffers : public Inherit<Object, RecordedCommandBuffers>
     {
     public:
         ref_ptr<RecordedCommandBuffers> getOrCreateRecordedCommandBuffers(int submitOrder);
