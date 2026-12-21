@@ -416,7 +416,6 @@ bool Context::createBufferAndTransferData(const BufferInfoList& bufferInfoList, 
 #if 1
     if (VkResult result = deviceMemoryBufferPools->reserve(bufferInfoList, alignment, usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, sharingMode, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT); result == VK_SUCCESS)
     {
-        bufferInfosToCopy.reserve(bufferInfosToCopy.size() + bufferInfoList.size());
         bufferInfosToCopy.insert(bufferInfosToCopy.end(), bufferInfoList.begin(), bufferInfoList.end());
 
         return true;
