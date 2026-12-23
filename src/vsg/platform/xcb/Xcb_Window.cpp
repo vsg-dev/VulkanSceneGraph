@@ -13,8 +13,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include <vsg/core/Exception.h>
 #include <vsg/io/Logger.h>
 #include <vsg/platform/xcb/Xcb_Window.h>
-#include <vsg/ui/DropEvent.h>
 #include <vsg/ui/ApplicationEvent.h>
+#include <vsg/ui/DropEvent.h>
 #include <vsg/ui/PointerEvent.h>
 #include <vsg/ui/ScrollWheelEvent.h>
 
@@ -610,7 +610,7 @@ namespace
 
         return paths;
     }
-}
+} // namespace
 
 void Xcb_Window::_sendXdndStatus()
 {
@@ -884,7 +884,7 @@ namespace
             XCB_BUTTON_MASK_5;
         return state & buttonMask;
     }
-}
+} // namespace
 
 bool Xcb_Window::pollEvents(UIEvents& events)
 {
@@ -1090,10 +1090,10 @@ bool Xcb_Window::pollEvents(UIEvents& events)
                     uint16_t button = button_press->detail;
 
                     // remap 8, 9 to 4 and 5 to be consistent with Windows treatment of the XButtons
-                    if (button==8) button = 4;
-                    if (button==9) button = 5;
+                    if (button == 8) button = 4;
+                    if (button == 9) button = 5;
 
-                    uint16_t pressedButtonMask = BUTTON_MASK_1 << (button-1);
+                    uint16_t pressedButtonMask = BUTTON_MASK_1 << (button - 1);
                     uint16_t newButtonMask = maskButtons(button_press->state) | pressedButtonMask;
                     bufferedEvents.emplace_back(vsg::ButtonPressEvent::create(this, event_time, button_press->event_x, button_press->event_y, vsg::ButtonMask(newButtonMask), button));
                 }
@@ -1112,10 +1112,10 @@ bool Xcb_Window::pollEvents(UIEvents& events)
                 uint16_t button = button_release->detail;
 
                 // remap 8, 9 to 4 and 5 to be consistent with Windows treatment of the XButtons
-                if (button==8) button = 4;
-                if (button==9) button = 5;
+                if (button == 8) button = 4;
+                if (button == 9) button = 5;
 
-                uint16_t releasedButtonMask = BUTTON_MASK_1 << (button-1);
+                uint16_t releasedButtonMask = BUTTON_MASK_1 << (button - 1);
                 uint16_t newButtonMask = maskButtons(button_release->state) & ~releasedButtonMask;
                 bufferedEvents.emplace_back(vsg::ButtonReleaseEvent::create(this, event_time, button_release->event_x, button_release->event_y, vsg::ButtonMask(newButtonMask), button));
             }
