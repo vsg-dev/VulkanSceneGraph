@@ -896,12 +896,9 @@ bool Xcb_Window::pollEvents(UIEvents& events)
         _xdndHoverEvent = {};
     }
 
-    xcb_generic_event_t* event;
-    int i = 0;
-    while ((event = xcb_poll_for_event(_connection)))
+    xcb_generic_event_t* event = xcb_poll_for_event(_connection);
+    while ((event))
     {
-        ++i;
-
         // Drag and drop messages arrive as ClientMessages that are not part of the window protocols,
         // plus the SelectionNotify carrying the file names, so give them first refusal.
         if (_handleXdndEvent(event))
@@ -913,9 +910,11 @@ bool Xcb_Window::pollEvents(UIEvents& events)
             }
 
             free(event);
+            event = xcb_poll_for_event(_connection);
             continue;
         }
 
+        xcb_generic_event_t* next = nullptr;
         uint8_t response_type = event->response_type & ~0x80;
         switch (response_type)
         {
@@ -952,6 +951,7 @@ bool Xcb_Window::pollEvents(UIEvents& events)
             break;
         }
         case (XCB_FOCUS_OUT): {
+            std::fill(std::begin(_keyRepeatCount), std::end(_keyRepeatCount), 0);
             vsg::clock::time_point event_time = vsg::clock::now();
             bufferedEvents.emplace_back(vsg::FocusOutEvent::create(this, event_time));
             break;
@@ -1014,25 +1014,50 @@ bool Xcb_Window::pollEvents(UIEvents& events)
         }
         case XCB_KEY_PRESS: {
             auto key_press = reinterpret_cast<const xcb_key_press_event_t*>(event);
+            if (_keyRepeatCount[key_press->detail] == 0)
+            {
+                _keyRepeatCount[key_press->detail] = 1;
+            }
 
             vsg::clock::time_point event_time = _first_xcb_time_point + std::chrono::milliseconds(key_press->time - _first_xcb_timestamp);
             vsg::KeySymbol keySymbol = _keyboard->getKeySymbol(key_press->detail, 0);
             vsg::KeySymbol keySymbolModified = _keyboard->getKeySymbol(key_press->detail, key_press->state);
             vsg::KeyModifier keyModifier = _keyboard->getKeyModifier(keySymbol, key_press->state, true);
 
-            bufferedEvents.emplace_back(vsg::KeyPressEvent::create(this, event_time, keySymbol, keySymbolModified, keyModifier, 0));
+            // repeatCount <= 1 - human, else autorepeat
+            bufferedEvents.emplace_back(vsg::KeyPressEvent::create(this, event_time, keySymbol, keySymbolModified, keyModifier, _keyRepeatCount[key_press->detail]));
 
             break;
         }
         case XCB_KEY_RELEASE: {
             auto key_release = reinterpret_cast<const xcb_key_release_event_t*>(event);
+            next = xcb_poll_for_event(_connection);
+
+            if (next && (next->response_type & ~0x80) == XCB_KEY_PRESS)
+            {
+                auto key_press = reinterpret_cast<const xcb_key_press_event_t*>(next);
+                // X11 autorepeat(when key pressed) send KeyRelease and KeyPress with same time
+                if (key_press->time == key_release->time && key_press->detail == key_release->detail)
+                {
+                    ++_keyRepeatCount[key_press->detail];
+                }
+                else
+                {
+                    _keyRepeatCount[key_release->detail] = 0;
+                }
+            }
+            else
+            {
+                _keyRepeatCount[key_release->detail] = 0;
+            }
 
             vsg::clock::time_point event_time = _first_xcb_time_point + std::chrono::milliseconds(key_release->time - _first_xcb_timestamp);
             vsg::KeySymbol keySymbol = _keyboard->getKeySymbol(key_release->detail, 0);
             vsg::KeySymbol keySymbolModified = _keyboard->getKeySymbol(key_release->detail, key_release->state);
             vsg::KeyModifier keyModifier = _keyboard->getKeyModifier(keySymbol, key_release->state, false);
 
-            bufferedEvents.emplace_back(vsg::KeyReleaseEvent::create(this, event_time, keySymbol, keySymbolModified, keyModifier, 0));
+            // repeatCount <= 1 - human, else autorepeat
+            bufferedEvents.emplace_back(vsg::KeyReleaseEvent::create(this, event_time, keySymbol, keySymbolModified, keyModifier, _keyRepeatCount[key_release->detail]));
 
             break;
         }
@@ -1121,6 +1146,7 @@ bool Xcb_Window::pollEvents(UIEvents& events)
         }
         }
         free(event);
+        event = next ? next : xcb_poll_for_event(_connection);
     }
 
     if (_xdndHovering)
