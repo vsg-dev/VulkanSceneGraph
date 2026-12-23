@@ -136,6 +136,8 @@ namespace vsgXcb
         xcb_timestamp_t _first_xcb_timestamp = 0;
         vsg::clock::time_point _first_xcb_time_point;
 
+        std::array<uint32_t, UINT8_MAX + 1> _keyRepeatCount{};
+
         vsg::ref_ptr<KeyboardMap> _keyboard;
     };
 
