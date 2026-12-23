@@ -440,7 +440,7 @@ elseif (${CMAKE_CXX_STANDARD} EQUAL 23)
 elseif (${CMAKE_CXX_STANDARD} EQUAL 26)
     target_compile_features(vsg PUBLIC cxx_std_26) # CMake minimum version 3.30
 else()
-    message(FATAL_ERROR "Invalid CMAKE_CXX_STANDARD value of " ${CMAKE_CXX_STANDARD} ", supported values are 17, 20 or 23.")
+    message(FATAL_ERROR "Invalid CMAKE_CXX_STANDARD value of " ${CMAKE_CXX_STANDARD} ", supported values are 17, 20, 23 or 26.")
 endif()
 
 
