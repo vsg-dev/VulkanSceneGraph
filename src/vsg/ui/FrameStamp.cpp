@@ -14,6 +14,10 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 using namespace vsg;
 
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////
+//
+// FrameStamp
+//
 FrameStamp::FrameStamp(const FrameStamp& rhs, const CopyOp& copyop) :
     Inherit(rhs, copyop),
     time(rhs.time),
@@ -51,4 +55,41 @@ void FrameStamp::write(Output& output) const
     {
         output.write("simulationTime", simulationTime);
     }
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////
+//
+// DataTime support
+//
+DateTime vsg::getCurrentDateTime()
+{
+    DateTime dateTime;
+
+    #if (__cpp_lib_chrono >= 201907L)
+    const std::chrono::time_point now{std::chrono::system_clock::now()};
+
+    const std::chrono::year_month_day ymd{std::chrono::floor<std::chrono::days>(now)};
+    dateTime.year = static_cast<int>(ymd.year());
+    dateTime.month = static_cast<unsigned>(ymd.month());
+    dateTime.day = static_cast<unsigned>(ymd.day());
+
+    std::chrono::hh_mm_ss hms{now - std::chrono::floor<std::chrono::days>(now)};
+    dateTime.hour = hms.hours().count();
+    dateTime.minute = hms.minutes().count();
+    dateTime.second = hms.seconds().count();
+    dateTime.subsecond = static_cast<int8_t>(std::chrono::duration_cast<std::chrono::milliseconds>(hms.subseconds()).count()/10);
+    #else
+    std::time_t time_since_epoch = std::time(nullptr);
+    std::tm* time_calander = gmtime(&time_since_epoch) ;
+
+    dateTime.year = 1900 + time_calander->tm_year;
+    dateTime.month = 1 + time_calander->tm_mon;
+    dateTime.day = time_calander->tm_mday;
+    dateTime.hour = time_calander->tm_hour;
+    dateTime.minute = time_calander->tm_min;
+    dateTime.second = time_calander->tm_sec;
+    dateTime.subsecond = 0;
+    #endif
+
+    return dateTime;
 }

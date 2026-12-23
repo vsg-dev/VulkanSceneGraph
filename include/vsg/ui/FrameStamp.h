@@ -44,4 +44,23 @@ namespace vsg
     };
     VSG_type_name(vsg::FrameStamp);
 
+    /// Date and time struct
+    struct DateTime
+    {
+        int16_t year = 1970;
+        int8_t month = 1; // 1..12
+        int8_t day = 1; // 1..31
+
+        int8_t hour = 0; // 0..23
+        int8_t minute = 0; // 0..59
+        int8_t second = 0; // 0..59
+        int8_t subsecond = 0; // 0..100 // hundreth of second
+    };
+
+    /// Data and time encapsulated as a Value object.
+    using DateTimeValue = vsg::Value<DateTime>;
+
+    /// get the current data and time in UTC.
+    extern VSG_DECLSPEC DateTime getCurrentDateTime();
+
 } // namespace vsg
