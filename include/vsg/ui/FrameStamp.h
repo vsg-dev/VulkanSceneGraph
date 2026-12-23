@@ -12,10 +12,15 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 </editor-fold> */
 
-#include <vsg/ui/UIEvent.h>
+#include <vsg/core/Inherit.h>
+
+#include <chrono>
 
 namespace vsg
 {
+
+    using clock = std::chrono::steady_clock;
+    using time_point = clock::time_point;
 
     /// FrameStamp represents the time and frame count of a specific frame.
     class VSG_DECLSPEC FrameStamp : public Inherit<Object, FrameStamp>

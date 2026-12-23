@@ -12,16 +12,12 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 </editor-fold> */
 
-#include <vsg/core/Inherit.h>
+#include <vsg/ui/FrameStamp.h>
 
-#include <chrono>
 #include <list>
 
 namespace vsg
 {
-
-    using clock = std::chrono::steady_clock;
-    using time_point = clock::time_point;
 
     /// UIEvent is a base class for user interface events
     class VSG_DECLSPEC UIEvent : public Inherit<Object, UIEvent>
@@ -42,4 +38,5 @@ namespace vsg
 
     using UIEvents = std::list<ref_ptr<UIEvent>>;
     using EventHandlers = std::list<vsg::ref_ptr<vsg::Visitor>>;
+
 } // namespace vsg
