@@ -65,7 +65,7 @@ DateTime vsg::getCurrentDateTime()
 {
     DateTime dateTime;
 
-    #if (__cpp_lib_chrono >= 201907L)
+#if (__cpp_lib_chrono >= 201907L)
     const std::chrono::time_point now{std::chrono::system_clock::now()};
 
     const std::chrono::year_month_day ymd{std::chrono::floor<std::chrono::days>(now)};
@@ -77,10 +77,10 @@ DateTime vsg::getCurrentDateTime()
     dateTime.hour = hms.hours().count();
     dateTime.minute = hms.minutes().count();
     dateTime.second = hms.seconds().count();
-    dateTime.subsecond = static_cast<int8_t>(std::chrono::duration_cast<std::chrono::milliseconds>(hms.subseconds()).count()/10);
-    #else
+    dateTime.subsecond = static_cast<int8_t>(std::chrono::duration_cast<std::chrono::milliseconds>(hms.subseconds()).count() / 10);
+#else
     std::time_t time_since_epoch = std::time(nullptr);
-    std::tm* time_calander = gmtime(&time_since_epoch) ;
+    std::tm* time_calander = gmtime(&time_since_epoch);
 
     dateTime.year = 1900 + time_calander->tm_year;
     dateTime.month = 1 + time_calander->tm_mon;
@@ -89,7 +89,7 @@ DateTime vsg::getCurrentDateTime()
     dateTime.minute = time_calander->tm_min;
     dateTime.second = time_calander->tm_sec;
     dateTime.subsecond = 0;
-    #endif
+#endif
 
     return dateTime;
 }

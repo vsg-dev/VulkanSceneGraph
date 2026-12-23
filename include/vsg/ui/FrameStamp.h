@@ -49,11 +49,11 @@ namespace vsg
     {
         int16_t year = 1970;
         int8_t month = 1; // 1..12
-        int8_t day = 1; // 1..31
+        int8_t day = 1;   // 1..31
 
-        int8_t hour = 0; // 0..23
-        int8_t minute = 0; // 0..59
-        int8_t second = 0; // 0..59
+        int8_t hour = 0;      // 0..23
+        int8_t minute = 0;    // 0..59
+        int8_t second = 0;    // 0..59
         int8_t subsecond = 0; // 0..100 // hundreth of second
     };
 

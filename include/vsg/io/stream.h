@@ -26,8 +26,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include <vsg/maths/vec2.h>
 #include <vsg/maths/vec3.h>
 #include <vsg/maths/vec4.h>
-#include <vsg/utils/CoordinateSpace.h>
 #include <vsg/ui/FrameStamp.h>
+#include <vsg/utils/CoordinateSpace.h>
 
 #include <istream>
 #include <list>
@@ -331,18 +331,17 @@ namespace vsg
         return input;
     }
 
-
-    inline std::ostream& operator << (std::ostream& out, const DateTime& dateTime)
+    inline std::ostream& operator<<(std::ostream& out, const DateTime& dateTime)
     {
-        out<<"{"<<std::endl;
-        out<<"   year "<<dateTime.year <<std::endl;
-        out<<"   month "<<int(dateTime.month) <<std::endl;
-        out<<"   day "<<int(dateTime.day) <<std::endl;
-        out<<"   hour "<<int(dateTime.hour) <<std::endl;
-        out<<"   minute "<<int(dateTime.minute) <<std::endl;
-        out<<"   second "<<int(dateTime.second) <<std::endl;
-        out<<"   subsecond "<<int(dateTime.subsecond) <<std::endl;
-        out<<"}";
+        out << "{" << std::endl;
+        out << "   year " << dateTime.year << std::endl;
+        out << "   month " << int(dateTime.month) << std::endl;
+        out << "   day " << int(dateTime.day) << std::endl;
+        out << "   hour " << int(dateTime.hour) << std::endl;
+        out << "   minute " << int(dateTime.minute) << std::endl;
+        out << "   second " << int(dateTime.second) << std::endl;
+        out << "   subsecond " << int(dateTime.subsecond) << std::endl;
+        out << "}";
         return out;
     }
 

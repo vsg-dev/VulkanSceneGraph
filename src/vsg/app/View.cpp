@@ -79,7 +79,8 @@ View::View(const View& view) :
     viewID(sharedViewID(view.viewID)),
     features(view.features),
     mask(view.mask),
-    LODScale(view.LODScale)
+    LODScale(view.LODScale),
+    dateTime(view.dateTime)
 {
     if (view.camera && view.camera->viewportState)
     {
