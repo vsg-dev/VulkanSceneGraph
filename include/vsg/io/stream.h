@@ -334,13 +334,13 @@ namespace vsg
     inline std::ostream& operator<<(std::ostream& out, const DateTime& dateTime)
     {
         out << "{" << std::endl;
+        out << "   zone " << dateTime.zone << std::endl;
         out << "   year " << dateTime.year << std::endl;
         out << "   month " << int(dateTime.month) << std::endl;
         out << "   day " << int(dateTime.day) << std::endl;
         out << "   hour " << int(dateTime.hour) << std::endl;
         out << "   minute " << int(dateTime.minute) << std::endl;
-        out << "   second " << int(dateTime.second) << std::endl;
-        out << "   subsecond " << int(dateTime.subsecond) << std::endl;
+        out << "   second " << dateTime.second << std::endl;
         out << "}";
         return out;
     }

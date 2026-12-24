@@ -47,14 +47,13 @@ namespace vsg
     /// Date and time struct
     struct DateTime
     {
-        int16_t year = 1970;
-        int8_t month = 1; // 1..12
-        int8_t day = 1;   // 1..31
-
-        int8_t hour = 0;      // 0..23
-        int8_t minute = 0;    // 0..59
-        int8_t second = 0;    // 0..59
-        int8_t subsecond = 0; // 0..100 // hundreth of second
+        uint16_t zone = 0;      /// user defined zone code
+        int16_t year = 1970;    /// year, positive AD, negative BC
+        int8_t month = 1;       /// 1..12
+        int8_t day = 1;         /// 1..31
+        int8_t hour = 0;        /// 0..23
+        int8_t minute = 0;      /// 0..59
+        double second = 0.0;    /// maybe positive or negative and greater than 60
     };
 
     /// Data and time encapsulated as a Value object.

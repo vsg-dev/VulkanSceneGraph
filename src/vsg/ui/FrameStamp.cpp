@@ -76,8 +76,9 @@ DateTime vsg::getCurrentDateTime()
     std::chrono::hh_mm_ss hms{now - std::chrono::floor<std::chrono::days>(now)};
     dateTime.hour = hms.hours().count();
     dateTime.minute = hms.minutes().count();
-    dateTime.second = hms.seconds().count();
-    dateTime.subsecond = static_cast<int8_t>(std::chrono::duration_cast<std::chrono::milliseconds>(hms.subseconds()).count() / 10);
+
+    using double_seconds = std::chrono::duration<double>;
+    dateTime.second = std::chrono::duration_cast<double_seconds>(hms.seconds() + hms.subseconds()).count();
 #else
     std::time_t time_since_epoch = std::time(nullptr);
     std::tm* time_calander = gmtime(&time_since_epoch);
@@ -87,8 +88,7 @@ DateTime vsg::getCurrentDateTime()
     dateTime.day = time_calander->tm_mday;
     dateTime.hour = time_calander->tm_hour;
     dateTime.minute = time_calander->tm_min;
-    dateTime.second = time_calander->tm_sec;
-    dateTime.subsecond = 0;
+    dateTime.second = static_cast<double>(time_calander->tm_sec);
 #endif
 
     return dateTime;
