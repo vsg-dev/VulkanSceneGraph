@@ -100,7 +100,7 @@ void vsg::advanceDateTime(DateTime& dateTime, double seconds)
     return;
 }
 
-double julianDay(DateTime& dateTime)
+double julianDay(const DateTime& dateTime)
 {
     // TODO: implement!
     return 0.0;

@@ -66,6 +66,6 @@ namespace vsg
     extern VSG_DECLSPEC void advanceDateTime(DateTime& dateTime, double seconds);
 
     /// compute the Julian day spefified by DataTime.
-    extern VSG_DECLSPEC double julianDay(DateTime& dateTime);
+    extern VSG_DECLSPEC double julianDay(const DateTime& dateTime);
 
 } // namespace vsg
