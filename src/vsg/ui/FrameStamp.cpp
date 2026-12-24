@@ -93,3 +93,15 @@ DateTime vsg::getCurrentDateTime()
 
     return dateTime;
 }
+
+void vsg::advanceDateTime(DateTime& dateTime, double seconds)
+{
+    // TODO: implement!
+    return;
+}
+
+double julianDay(DateTime& dateTime)
+{
+    // TODO: implement!
+    return 0.0;
+}

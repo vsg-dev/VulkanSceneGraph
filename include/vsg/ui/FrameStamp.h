@@ -56,10 +56,16 @@ namespace vsg
         double second = 0.0;    /// maybe positive or negative and greater than 60
     };
 
-    /// Data and time encapsulated as a Value object.
+    /// Date and time encapsulated as a Value object.
     using DateTimeValue = vsg::Value<DateTime>;
 
-    /// get the current data and time in UTC.
+    /// get the current date and time in UTC.
     extern VSG_DECLSPEC DateTime getCurrentDateTime();
+
+    /// add specified number of seconds to dateTime, updating its year, month, hour and minutes and seconds
+    extern VSG_DECLSPEC void advanceDateTime(DateTime& dateTime, double seconds);
+
+    /// compute the Julian day spefified by DataTime.
+    extern VSG_DECLSPEC double julianDay(DateTime& dateTime);
 
 } // namespace vsg
