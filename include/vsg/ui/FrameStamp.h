@@ -44,4 +44,30 @@ namespace vsg
     };
     VSG_type_name(vsg::FrameStamp);
 
+    /// Date and time struct
+    struct DateTime
+    {
+        uint16_t zone = 0;      /// user defined zone code
+        int16_t year = 1970;    /// year, positive AD, negative BC
+        int8_t month = 1;       /// 1..12
+        int8_t day = 1;         /// 1..31
+        int8_t hour = 0;        /// 0..23
+        int8_t minute = 0;      /// 0..59
+        double second = 0.0;    /// maybe positive or negative and greater than 60
+    };
+    VSG_type_name(vsg::DateTime);
+
+    /// Date and time encapsulated as a Value object.
+    using DateTimeValue = vsg::Value<DateTime>;
+    VSG_type_name(vsg::DateTimeValue);
+
+    /// get the current date and time in UTC.
+    extern VSG_DECLSPEC DateTime getCurrentDateTime();
+
+    /// add specified number of seconds to dateTime, updating its year, month, hour and minutes and seconds
+    extern VSG_DECLSPEC void advanceDateTime(DateTime& dateTime, double seconds);
+
+    /// compute the Julian day spefified by DataTime.
+    extern VSG_DECLSPEC double julianDay(const DateTime& dateTime);
+
 } // namespace vsg

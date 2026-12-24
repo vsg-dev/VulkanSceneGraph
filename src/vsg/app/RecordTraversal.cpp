@@ -614,6 +614,18 @@ void RecordTraversal::apply(const View& view)
     {
         viewDependentState->clear();
         viewDependentState->LODScale = view.LODScale;
+
+        if (view.dateTime)
+        {
+            if (!viewDependentState->dateTime)
+                viewDependentState->dateTime = DateTimeValue::create(view.dateTime->value());
+            else
+                viewDependentState->dateTime->value() = view.dateTime->value();
+
+            advanceDateTime(viewDependentState->dateTime->value(), frameStamp->simulationTime);
+
+            vsg::info("Updating viewDependentState->dateTime = ", viewDependentState->dateTime, " ", viewDependentState->dateTime->value(), " julianDay = ", julianDay(viewDependentState->dateTime->value()));
+        }
     }
 
     state->pushView(view);
