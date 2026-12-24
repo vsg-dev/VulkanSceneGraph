@@ -55,9 +55,11 @@ namespace vsg
         int8_t minute = 0;      /// 0..59
         double second = 0.0;    /// maybe positive or negative and greater than 60
     };
+    VSG_type_name(vsg::DateTime);
 
     /// Date and time encapsulated as a Value object.
     using DateTimeValue = vsg::Value<DateTime>;
+    VSG_type_name(vsg::DateTimeValue);
 
     /// get the current date and time in UTC.
     extern VSG_DECLSPEC DateTime getCurrentDateTime();

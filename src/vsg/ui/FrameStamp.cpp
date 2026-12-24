@@ -97,11 +97,12 @@ DateTime vsg::getCurrentDateTime()
 void vsg::advanceDateTime(DateTime& dateTime, double seconds)
 {
     // TODO: implement!
+    dateTime.second += seconds;
     return;
 }
 
 double julianDay(const DateTime& dateTime)
 {
     // TODO: implement!
-    return 0.0;
+    return static_cast<double>(dateTime.day);
 }
