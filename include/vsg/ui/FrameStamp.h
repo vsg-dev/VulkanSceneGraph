@@ -54,12 +54,36 @@ namespace vsg
         int8_t hour = 0;        /// 0..23
         int8_t minute = 0;      /// 0..59
         double second = 0.0;    /// maybe positive or negative and greater than 60
+
+        void read(vsg::Input& input)
+        {
+            input.read("zone", zone);
+            input.read("year", year);
+            input.read("month", month);
+            input.read("day", day);
+            input.read("hour", hour);
+            input.read("minute", minute);
+            input.read("second", second);
+        }
+
+        void write(vsg::Output& output) const
+        {
+            output.write("zone", zone);
+            output.write("year", year);
+            output.write("month", month);
+            output.write("day", day);
+            output.write("hour", hour);
+            output.write("minute", minute);
+            output.write("second", second);
+        }
     };
     VSG_type_name(vsg::DateTime);
 
+    template<>
+    constexpr bool has_read_write<DateTime>() { return true; }
+
     /// Date and time encapsulated as a Value object.
-    using DateTimeValue = vsg::Value<DateTime>;
-    VSG_type_name(vsg::DateTimeValue);
+    VSG_value(DateTimeValue, DateTime);
 
     /// get the current date and time in UTC.
     extern VSG_DECLSPEC DateTime getCurrentDateTime();
