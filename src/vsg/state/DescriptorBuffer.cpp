@@ -106,16 +106,20 @@ void DescriptorBuffer::compile(Context& context)
 
     auto transferTask = context.transferTask.get();
 
+    const auto& limits = context.device->getPhysicalDevice()->getProperties().limits;
+    VkDeviceSize requiredAlignment = 1;
     VkBufferUsageFlags bufferUsageFlags = 0;
     switch (descriptorType)
     {
     case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
     case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
         bufferUsageFlags = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+        requiredAlignment = limits.minUniformBufferOffsetAlignment;
         break;
     case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
     case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
         bufferUsageFlags = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        requiredAlignment = limits.minStorageBufferOffsetAlignment;
         break;
     default:
         break;
@@ -131,12 +135,7 @@ void DescriptorBuffer::compile(Context& context)
 
     if (requiresAssignmentOfBuffers)
     {
-        VkDeviceSize alignment = 4;
-        const auto& limits = context.device->getPhysicalDevice()->getProperties().limits;
-        if (bufferUsageFlags == VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT)
-            alignment = limits.minUniformBufferOffsetAlignment;
-        else if (bufferUsageFlags == VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)
-            alignment = limits.minStorageBufferOffsetAlignment;
+        const auto alignment = sharedBufferAlignment(bufferUsageFlags, bufferUsageFlags ? requiredAlignment : 4);
 
         VkDeviceSize totalSize = 0;
 
@@ -184,6 +183,11 @@ void DescriptorBuffer::compile(Context& context)
     {
         if (bufferInfo->buffer)
         {
+            if (bufferInfo->offset % requiredAlignment != 0)
+            {
+                throw Exception{"Error: DescriptorBuffer offset does not satisfy this device's alignment.", VK_ERROR_INITIALIZATION_FAILED};
+            }
+
             if (bufferInfo->buffer->compile(context.device))
             {
                 if (bufferInfo->buffer->getDeviceMemory(deviceID) == nullptr)

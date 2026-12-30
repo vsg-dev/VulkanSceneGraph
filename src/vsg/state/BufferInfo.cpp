@@ -236,6 +236,7 @@ BufferInfoList vsg::createHostVisibleBuffer(Device* device, const DataList& data
         alignment = device->getPhysicalDevice()->getProperties().limits.minUniformBufferOffsetAlignment;
     else if (usage == VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)
         alignment = device->getPhysicalDevice()->getProperties().limits.minStorageBufferOffsetAlignment;
+    alignment = sharedBufferAlignment(usage, alignment);
 
     debug("vsg::createHostVisibleBuffer(Device* device, const DataList& dataList, VkBufferUsageFlags usage, VkSharingMode sharingMode) usage = ", usage, ", alignment = ", alignment);
 
