@@ -103,7 +103,7 @@ void ViewDescriptorSetLayout::compile(Context& context)
 // BindViewDescriptorSets
 //
 BindViewDescriptorSets::BindViewDescriptorSets() :
-    Inherit(2), // slot 2
+    Inherit(1), // slot 1
     pipelineBindPoint(VK_PIPELINE_BIND_POINT_GRAPHICS),
     firstSet(0)
 {
