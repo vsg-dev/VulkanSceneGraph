@@ -296,6 +296,17 @@ void ViewDependentState::init(ResourceRequirements& requirements)
     viewportData->properties.dataVariance = DYNAMIC_DATA_TRANSFER_AFTER_RECORD;
     viewportDataBufferInfo = BufferInfo::create(viewportData.get());
     descriptorConfigurator->assignDescriptor("viewportData", BufferInfoList{viewportDataBufferInfo});
+
+    if (shaderSet->containsDescriptorBinding("dateTime"))
+    {
+        if (!dateTime) dateTime = DateTimeValue::create();
+
+        dateTime->setValue("name", "dateTime");
+        dateTime->properties.dataVariance = DYNAMIC_DATA;
+        dateTimeBufferInfo = BufferInfo::create(dateTime.get());
+        descriptorConfigurator->assignDescriptor("dateTime", BufferInfoList{dateTimeBufferInfo});
+    }
+
     descriptorConfigurator->assignDescriptor("shadowMapBias", BufferInfoList{shadowMapBiasBufferInfo});
 
     // set up ShadowMaps

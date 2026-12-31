@@ -185,6 +185,15 @@ void ShaderSet::addPushConstantRange(const std::string& name, const std::string&
     pushConstantRanges.push_back(vsg::PushConstantRange{name, define, VkPushConstantRange{stageFlags, offset, size}});
 }
 
+bool ShaderSet::containsAttributeBinding(const std::string& name) const
+{
+    for (auto& binding : attributeBindings)
+    {
+        if (binding.name == name) return true;
+    }
+    return false;
+}
+
 const AttributeBinding& ShaderSet::getAttributeBinding(const std::string& name) const
 {
     for (auto& binding : attributeBindings)
@@ -192,6 +201,15 @@ const AttributeBinding& ShaderSet::getAttributeBinding(const std::string& name) 
         if (binding.name == name) return binding;
     }
     return _nullAttributeBinding;
+}
+
+bool ShaderSet::containsDescriptorBinding(const std::string& name) const
+{
+    for (auto& binding : descriptorBindings)
+    {
+        if (binding.name == name) return true;
+    }
+    return false;
 }
 
 DescriptorBinding& ShaderSet::getDescriptorBinding(const std::string& name)

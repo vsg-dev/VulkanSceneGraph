@@ -160,11 +160,15 @@ namespace vsg
         /// add a push constant range. Not thread safe, should only be called when initially setting up the ShaderSet
         void addPushConstantRange(const std::string& name, const std::string& define, VkShaderStageFlags stageFlags, uint32_t offset, uint32_t size);
 
+        bool containsAttributeBinding(const std::string& name) const;
+
         /// get the AttributeBinding associated with name
         AttributeBinding& getAttributeBinding(const std::string& name);
 
         /// get the const AttributeBinding associated with name
         const AttributeBinding& getAttributeBinding(const std::string& name) const;
+
+        bool containsDescriptorBinding(const std::string& name) const;
 
         /// get the DescriptorBinding associated with name
         DescriptorBinding& getDescriptorBinding(const std::string& name);

@@ -146,6 +146,7 @@ namespace vsg
         ref_ptr<Image> shadowDepthImage;
 
         ref_ptr<DateTimeValue> dateTime;
+        ref_ptr<BufferInfo> dateTimeBufferInfo;
 
         ref_ptr<DescriptorSetLayout> descriptorSetLayout;
         ref_ptr<DescriptorSet> descriptorSet;
