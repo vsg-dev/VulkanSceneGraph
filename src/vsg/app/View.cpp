@@ -73,7 +73,7 @@ View::View(ViewFeatures in_features) :
 {
     viewDependentState = ViewDependentState::create(this);
     dateTime = DateTimeValue::create(getCurrentDateTime());
-    vsg::info("View::View(ViewFeatures in_features) ", this, ", dateTime = ", dateTime);
+    //vsg::info("View::View(ViewFeatures in_features) ", this, ", dateTime = ", dateTime);
 }
 
 View::View(const View& view) :
@@ -92,7 +92,7 @@ View::View(const View& view) :
 
     viewDependentState = ViewDependentState::create(this);
 
-    vsg::info("View::View(const View& view) ", this, ", dateTime = ", dateTime);
+    //vsg::info("View::View(const View& view) ", this, ", dateTime = ", dateTime);
 }
 
 View::View(ref_ptr<Camera> in_camera, ref_ptr<Node> in_scenegraph, ViewFeatures in_features) :
@@ -105,7 +105,7 @@ View::View(ref_ptr<Camera> in_camera, ref_ptr<Node> in_scenegraph, ViewFeatures 
     viewDependentState = ViewDependentState::create(this);
     dateTime = DateTimeValue::create(getCurrentDateTime());
 
-    vsg::info("View::View(ViewFeatures in_features) ", this, ", dateTime = ", dateTime);
+    //vsg::info("View::View(ViewFeatures in_features) ", this, ", dateTime = ", dateTime);
 }
 
 View::~View()
