@@ -119,7 +119,7 @@ namespace
 
     int daysInMonth(int _year, int _month)
     {
-        static const int days[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+        static const int days[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
         return days[_month - 1] + ((_month == 2 && isLeapYear(_year)) ? 1 : 0);
     }
 
@@ -128,13 +128,12 @@ namespace
     void clampDate(const DateTime& _c, int& _outMonth, int& _outDay)
     {
         _outMonth = std::max(1, std::min(12, static_cast<int>(_c.month)));
-        _outDay   = std::max(1, std::min(daysInMonth(static_cast<int>(_c.year), static_cast<int>(_outMonth)), static_cast<int>(_c.day)));
+        _outDay = std::max(1, std::min(daysInMonth(static_cast<int>(_c.year), static_cast<int>(_outMonth)), static_cast<int>(_c.day)));
     }
 
     double utcHours(const DateTime& dt) { return (double)dt.hour + (double)dt.minute / 60.0 + dt.second / 3600.0; }
 
-}
-
+} // namespace
 
 double vsg::julianDay(const DateTime& _c)
 {
@@ -143,7 +142,11 @@ double vsg::julianDay(const DateTime& _c)
 
     int Y = _c.year;
     int M = month;
-    if (M <= 2) { Y -= 1; M += 12; }
+    if (M <= 2)
+    {
+        Y -= 1;
+        M += 12;
+    }
 
     const int A = Y / 100;
     const int B = 2 - A + (A / 4);
@@ -153,19 +156,22 @@ double vsg::julianDay(const DateTime& _c)
     return jd0 + utcHours(_c) / 24.0;
 }
 
-
 //  EarthworksFX solarClock::advance, which counts days of the year: the month / day go through that
 //  count and back, so both projects carry dates the same way.
 void vsg::advanceDateTime(DateTime& dt, double _seconds)
 {
-    static const int cumulative[12] = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
+    static const int cumulative[12] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334};
     const auto daysInYear = [](int _y) { return isLeapYear(_y) ? 366 : 365; };
 
     // whole days apart from the time of day, so a step of years keeps the clock time exact
     double t = utcHours(dt) * 3600.0 + _seconds;
     double days = std::floor(t / 86400.0);
     t -= days * 86400.0;
-    if (t >= 86400.0) { t -= 86400.0; days += 1.0; }     // floor rounding can leave a full day
+    if (t >= 86400.0)
+    {
+        t -= 86400.0;
+        days += 1.0;
+    } // floor rounding can leave a full day
     if (t < 0.0) t = 0.0;
 
     dt.hour = (int)(t / 3600.0);
@@ -176,8 +182,16 @@ void vsg::advanceDateTime(DateTime& dt, double _seconds)
     int m = 0, dd = 0;
     clampDate(dt, m, dd);
     int d = cumulative[m - 1] + dd + ((m > 2 && isLeapYear(dt.year)) ? 1 : 0) + (int)days;
-    while (d < 1) { dt.year--; d += daysInYear(dt.year); }
-    while (d > daysInYear(dt.year)) { d -= daysInYear(dt.year); dt.year++; }
+    while (d < 1)
+    {
+        dt.year--;
+        d += daysInYear(dt.year);
+    }
+    while (d > daysInYear(dt.year))
+    {
+        d -= daysInYear(dt.year);
+        dt.year++;
+    }
 
     const int leap = isLeapYear(dt.year) ? 1 : 0;
     dt.month = 1;
@@ -185,6 +199,11 @@ void vsg::advanceDateTime(DateTime& dt, double _seconds)
     for (int i = 12; i >= 1; i--)
     {
         const int start = cumulative[i - 1] + (i > 2 ? leap : 0);
-        if (d > start) { dt.month = i; dt.day = d - start; break; }
+        if (d > start)
+        {
+            dt.month = i;
+            dt.day = d - start;
+            break;
+        }
     }
 }
