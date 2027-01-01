@@ -45,6 +45,10 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #    include <mach-o/dyld.h>
 #endif
 
+#if defined(__OpenBSD__)
+#    include <sys/param.h>
+#endif
+
 #include <limits.h>
 
 using namespace vsg;
@@ -264,6 +268,21 @@ Path vsg::executableFilePath()
     // Not currently implemented
 #    else
 #        error "Unknown Apple platform"
+#    endif
+#elif defined(__OpenBSD__)
+    // OpenBSD 8.0+ provides getexecpath(), earlier versions only expose the
+    // executable path through procfs when it is mounted.
+    char buf[PATH_MAX + 1];
+#    if defined(OpenBSD8_0)
+    if (getexecpath(buf, sizeof(buf)) == 0)
+        path = buf;
+#    else
+    ssize_t len = ::readlink("/proc/curproc/file", buf, sizeof(buf) - 1);
+    if (len > 0)
+    {
+        buf[len] = '\0';
+        path = buf;
+    }
 #    endif
 #elif defined(__ANDROID__)
     // Not currently implemented
