@@ -47,12 +47,12 @@ namespace vsg
     /// Date and time struct
     struct DateTime
     {
-        uint16_t zone = 0;   /// user defined zone code
-        int16_t year = 1970; /// year, positive AD, negative BC
-        int8_t month = 1;    /// 1..12
-        int8_t day = 1;      /// 1..31
-        int8_t hour = 0;     /// 0..23
-        int8_t minute = 0;   /// 0..59
+        int zone = 0;        /// user defined zone code
+        int year = 1970;     /// year, positive AD, negative BC
+        int month = 1;       /// 1..12
+        int day = 1;         /// 1..31
+        int hour = 0;        /// 0..23
+        int minute = 0;      /// 0..59
         double second = 0.0; /// maybe positive or negative and greater than 60
 
         void read(vsg::Input& input)
