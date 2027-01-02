@@ -91,7 +91,7 @@ namespace vsg
     /// add specified number of seconds to dateTime, updating its year, month, hour and minutes and seconds
     extern VSG_DECLSPEC void advanceDateTime(DateTime& dateTime, double seconds);
 
-    /// compute the Julian day spefified by DataTime.
-    extern VSG_DECLSPEC double julianDay(const DateTime& dateTime);
+    /// compute the Julian Date (JD), is the Julian Day Number + fraction since noon, for specified by DataTime.
+    extern VSG_DECLSPEC double julianDate(const DateTime& dateTime);
 
 } // namespace vsg

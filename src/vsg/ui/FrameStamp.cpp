@@ -135,7 +135,7 @@ namespace
 
 } // namespace
 
-double vsg::julianDay(const DateTime& _c)
+double vsg::julianDate(const DateTime& _c)
 {
     int month = 0, day = 0;
     clampDate(_c, month, day);
