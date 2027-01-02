@@ -103,7 +103,7 @@ void ViewDescriptorSetLayout::compile(Context& context)
 // BindViewDescriptorSets
 //
 BindViewDescriptorSets::BindViewDescriptorSets() :
-    Inherit(2), // slot 2
+    Inherit(1), // slot 1
     pipelineBindPoint(VK_PIPELINE_BIND_POINT_GRAPHICS),
     firstSet(0)
 {
@@ -296,6 +296,17 @@ void ViewDependentState::init(ResourceRequirements& requirements)
     viewportData->properties.dataVariance = DYNAMIC_DATA_TRANSFER_AFTER_RECORD;
     viewportDataBufferInfo = BufferInfo::create(viewportData.get());
     descriptorConfigurator->assignDescriptor("viewportData", BufferInfoList{viewportDataBufferInfo});
+
+    if (shaderSet->containsDescriptorBinding("dateTime"))
+    {
+        if (!dateTime) dateTime = DateTimeValue::create();
+
+        dateTime->setValue("name", "dateTime");
+        dateTime->properties.dataVariance = DYNAMIC_DATA;
+        dateTimeBufferInfo = BufferInfo::create(dateTime.get());
+        descriptorConfigurator->assignDescriptor("dateTime", BufferInfoList{dateTimeBufferInfo});
+    }
+
     descriptorConfigurator->assignDescriptor("shadowMapBias", BufferInfoList{shadowMapBiasBufferInfo});
 
     // set up ShadowMaps

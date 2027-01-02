@@ -80,6 +80,9 @@ namespace vsg
         /// LODScale scales
         double LODScale = 1.0;
 
+        /// Optional DateTime value that can be used in simiulations, adding the FrameStamp::simulationTime provides the simulation time to date & time
+        ref_ptr<DateTimeValue> dateTime;
+
         /// bins
         std::vector<ref_ptr<Bin>> bins;
 

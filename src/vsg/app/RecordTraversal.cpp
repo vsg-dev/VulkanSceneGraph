@@ -614,6 +614,17 @@ void RecordTraversal::apply(const View& view)
     {
         viewDependentState->clear();
         viewDependentState->LODScale = view.LODScale;
+
+        if (view.dateTime)
+        {
+            if (!viewDependentState->dateTime)
+                viewDependentState->dateTime = DateTimeValue::create(view.dateTime->value());
+            else
+                viewDependentState->dateTime->value() = view.dateTime->value();
+
+            advanceDateTime(viewDependentState->dateTime->value(), frameStamp->simulationTime);
+            viewDependentState->dateTime->dirty();
+        }
     }
 
     state->pushView(view);
