@@ -77,8 +77,8 @@ DateTime vsg::getCurrentDateTime()
     dateTime.hour = hms.hours().count();
     dateTime.minute = hms.minutes().count();
 
-    using double_seconds = std::chrono::duration<double>;
-    dateTime.second = std::chrono::duration_cast<double_seconds>(hms.seconds() + hms.subseconds()).count();
+    using type_seconds = std::chrono::duration<decltype(dateTime.second)>;
+    dateTime.second = std::chrono::duration_cast<type_seconds>(hms.seconds() + hms.subseconds()).count();
 #else
     std::time_t time_since_epoch = std::time(nullptr);
     std::tm* time_calander = gmtime(&time_since_epoch);
@@ -88,7 +88,7 @@ DateTime vsg::getCurrentDateTime()
     dateTime.day = time_calander->tm_mday;
     dateTime.hour = time_calander->tm_hour;
     dateTime.minute = time_calander->tm_min;
-    dateTime.second = static_cast<double>(time_calander->tm_sec);
+    dateTime.second = static_cast<decltype(dateTime.second)>(time_calander->tm_sec);
 #endif
 
     return dateTime;
@@ -131,7 +131,7 @@ namespace
         _outDay = std::max(1, std::min(daysInMonth(static_cast<int>(_c.year), static_cast<int>(_outMonth)), static_cast<int>(_c.day)));
     }
 
-    double utcHours(const DateTime& dt) { return (double)dt.hour + (double)dt.minute / 60.0 + dt.second / 3600.0; }
+    double utcHours(const DateTime& dt) { return static_cast<double>(dt.hour) + static_cast<double>(dt.minute) / 60.0 + static_cast<double>(dt.second) / 3600.0; }
 
 } // namespace
 
@@ -177,7 +177,7 @@ void vsg::advanceDateTime(DateTime& dt, double _seconds)
     dt.hour = (int)(t / 3600.0);
     t -= dt.hour * 3600.0;
     dt.minute = (int)(t / 60.0);
-    dt.second = t - dt.minute * 60.0;
+    dt.second = static_cast<decltype(dt.second)>(t - dt.minute * 60.0);
 
     int m = 0, dd = 0;
     clampDate(dt, m, dd);
