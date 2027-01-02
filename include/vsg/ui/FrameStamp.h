@@ -53,7 +53,7 @@ namespace vsg
         int day = 1;         /// 1..31
         int hour = 0;        /// 0..23
         int minute = 0;      /// 0..59
-        double second = 0.0; /// maybe positive or negative and greater than 60
+        float second = 0.0f; /// maybe positive or negative and greater than 60
 
         void read(vsg::Input& input)
         {
